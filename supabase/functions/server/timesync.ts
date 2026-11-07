@@ -17,7 +17,7 @@
 export type SyncPrayer = 'fajr' | 'dhuhr' | 'asr' | 'isha';
 export const SYNC_PRAYERS: readonly SyncPrayer[] = ['fajr', 'dhuhr', 'asr', 'isha'];
 
-export type Provider = 'themasjidapp' | 'athanplus' | 'masjidbox';
+export type Provider = 'themasjidapp' | 'athanplus' | 'masjidbox' | 'mawaqit';
 export interface TimeSource {
   provider: Provider;
   id: string;
@@ -119,18 +119,28 @@ export function normalizeTime(raw: string, prayer: SyncPrayer): string | null {
 
 /** Find a supported source in a pasted link or a website's HTML. */
 export function findSource(text: string): TimeSource | null {
-  const tma = text.match(/themasjidapp\.org\/([A-Za-z0-9_-]+)/);
+  // themasjidapp links come as themasjidapp.org/<slug-or-id>, with an optional language
+  // prefix (/en-us/ico), or as <slug>.themasjidapp.org.
+  const tma =
+    text.match(/themasjidapp\.org\/(?:(?:en-us|en|es|fr|ar|ur|tr|id|bn|de|ru|pt|so|sw|zh)\/)?([A-Za-z0-9_-]+)/) ||
+    text.match(/\/\/(?!www\.|api\.)([a-z0-9-]+)\.themasjidapp\.org/);
   if (tma) return { provider: 'themasjidapp', id: tma[1] };
   const ap = text.match(/timing\.athanplus\.com\/[^"'\s]*?masjid_id=([A-Za-z0-9]+)/);
   if (ap) return { provider: 'athanplus', id: ap[1] };
   const mb = text.match(/masjidbox\.com\/prayer-times\/([A-Za-z0-9_-]+)/);
   if (mb) return { provider: 'masjidbox', id: mb[1] };
+  // mawaqit.net/en/<slug>, also /en/m/<slug> and the widget form /en/w/<slug>
+  const mw = text.match(/mawaqit\.net\/[a-z]{2}\/(?:[wm]\/)?([A-Za-z0-9_-]+)/);
+  if (mw && !/^(?:w|m|mosque|search|login|register|download|about|contact)$/i.test(mw[1])) {
+    return { provider: 'mawaqit', id: mw[1].toLowerCase() };
+  }
   return null;
 }
 
 export function sourceUrl(s: TimeSource): string {
   if (s.provider === 'themasjidapp') return `https://themasjidapp.org/${encodeURIComponent(s.id)}/prayers`;
   if (s.provider === 'masjidbox') return `https://masjidbox.com/prayer-times/${encodeURIComponent(s.id)}`;
+  if (s.provider === 'mawaqit') return `https://mawaqit.net/en/${encodeURIComponent(s.id)}`;
   return `https://timing.athanplus.com/masjid/widgets/monthly?masjid_id=${encodeURIComponent(s.id)}&theme=2`;
 }
 
@@ -279,6 +289,82 @@ export function parseMasjidBox(html: string): SourceSchedule {
   return { label: 'MasjidBox', days, lastUpdated: athany.settingLastUpdated };
 }
 
+// ── Mawaqit ──────────────────────────────────────────────────────────────
+
+/** The JSON object assigned right after `marker` in a page's script (brace-matched, string-aware). */
+export function jsonAfter(html: string, marker: string): any | null {
+  const at = html.indexOf(marker);
+  const start = at < 0 ? -1 : html.indexOf('{', at);
+  if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < html.length; i++) {
+    const c = html[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) {
+      try { return JSON.parse(html.slice(start, i + 1)); } catch { return null; }
+    }
+  }
+  return null;
+}
+
+const minutesOf = (hhmm: unknown): number | null => {
+  const m = typeof hhmm === 'string' ? hhmm.match(/^(\d{1,2}):(\d{2})$/) : null;
+  return m ? +m[1] * 60 + +m[2] : null;
+};
+const clockOf = (mins: number) => {
+  const m = ((mins % 1440) + 1440) % 1440, h = Math.floor(m / 60);
+  return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+};
+
+/**
+ * Mawaqit embeds the masjid's whole year in the page as `confData`: the adhan
+ * for every day, and an iqama rule for every day — a fixed "12:45" or "+20"
+ * (minutes after that day's adhan). Rules are turned into clock times here.
+ * Months are indexed by calendar month, so the next January reuses this one's.
+ */
+export function parseMawaqit(html: string, from: string, days = LOOKAHEAD_DAYS): SourceSchedule {
+  const conf = jsonAfter(html, 'confData');
+  if (!conf) throw new SyncError('Could not find the schedule on the page — its layout may have changed.');
+  if (conf.iqamaEnabled === false) throw new SyncError('This masjid has not published iqama times on Mawaqit.');
+  const { calendar, iqamaCalendar } = conf;
+  if (!Array.isArray(calendar) || calendar.length < 12 || !Array.isArray(iqamaCalendar) || iqamaCalendar.length < 12) {
+    throw new SyncError('The page has no iqama schedule.');
+  }
+  const dayRow = (month: any, d: number) => (Array.isArray(month) ? month[d - 1] : month?.[String(d)]);
+
+  const out: SourceDay[] = [];
+  for (let i = 0; i <= days; i++) {
+    const date = addDays(from, i);
+    const [, mo, d] = date.split('-').map(Number);
+    const adhanRow = dayRow(calendar[mo - 1], d); // fajr, shuruq, dhuhr, asr, maghrib, isha
+    const iqamaRow = dayRow(iqamaCalendar[mo - 1], d); // fajr, dhuhr, asr, maghrib, isha
+    if (!Array.isArray(adhanRow) || !Array.isArray(iqamaRow)) continue;
+
+    const adhanAt: Record<SyncPrayer, number | null> = {
+      fajr: minutesOf(adhanRow[0]), dhuhr: minutesOf(adhanRow[2]), asr: minutesOf(adhanRow[3]), isha: minutesOf(adhanRow[5]),
+    };
+    const rule: Record<SyncPrayer, unknown> = { fajr: iqamaRow[0], dhuhr: iqamaRow[1], asr: iqamaRow[2], isha: iqamaRow[4] };
+
+    const iqama: SourceDay['iqama'] = {};
+    const adhan: NonNullable<SourceDay['adhan']> = {};
+    for (const p of SYNC_PRAYERS) {
+      const a = adhanAt[p];
+      const r = rule[p];
+      const at = typeof r === 'string' && /^\+\d+$/.test(r) ? (a === null ? null : a + Number(r.slice(1))) : minutesOf(r);
+      if (a !== null) adhan[p] = clockOf(a);
+      if (at !== null) iqama[p] = clockOf(at);
+    }
+    out.push({ date, iqama, adhan });
+  }
+  if (!out.length) throw new SyncError('The page has no iqama schedule.');
+  return { label: 'Mawaqit', days: out };
+}
+
 // ── Fetching ─────────────────────────────────────────────────────────────
 
 export async function fetchSchedule(source: TimeSource, today: string): Promise<SourceSchedule> {
@@ -286,6 +372,9 @@ export async function fetchSchedule(source: TimeSource, today: string): Promise<
 
   if (source.provider === 'themasjidapp') {
     return parseTheMasjidApp(await getPage(sourceUrl(source)), today);
+  }
+  if (source.provider === 'mawaqit') {
+    return parseMawaqit(await getPage(sourceUrl(source)), today);
   }
   if (source.provider === 'masjidbox') {
     const week = parseMasjidBox(await getPage(sourceUrl(source)));
@@ -372,7 +461,7 @@ export function planSync(
   const warnings: string[] = [];
   const series: Record<SyncPrayer, { date: string; time: string }[]> = { fajr: [], dhuhr: [], asr: [], isha: [] };
   // A bad value usually repeats for days (e.g. "8:45 AM" for Isha all month), so group them.
-  const skipped = new Map<string, { p: SyncPrayer; raw: string; problem: string; dates: string[] }>();
+  const skipped = new Map<string, { p: SyncPrayer; raw: string; raws: Set<string>; problem: string; dates: string[] }>();
 
   for (const day of [...schedule.days].sort((a, b) => a.date.localeCompare(b.date))) {
     if (day.date < today) continue;
@@ -386,12 +475,16 @@ export function planSync(
       if (!problem && day.adhan?.[p]) {
         const adhan = normalizeTime(day.adhan[p]!, p);
         const a = adhan ? toMinutes(adhan) : null;
-        if (a !== null && (mins! < a || mins! - a > 120)) problem = `doesn't fit its adhan (${adhan})`;
+        if (a !== null && mins! - a < 2) problem = `is at, or before, its adhan time (${adhan})`;
+        else if (a !== null && mins! - a > 120) problem = `doesn't fit its adhan (${adhan})`;
       }
       if (problem) {
-        const key = `${p}|${raw}|${problem}`;
-        if (!skipped.has(key)) skipped.set(key, { p, raw, problem, dates: [] });
-        skipped.get(key)!.dates.push(day.date);
+        // One warning per prayer and kind of problem — the value and adhan time in the text change daily.
+        const key = `${p}|${problem.replace(/\s*\(.*\)$/, '')}`;
+        if (!skipped.has(key)) skipped.set(key, { p, raw, raws: new Set(), problem, dates: [] });
+        const g = skipped.get(key)!;
+        g.raws.add(raw);
+        g.dates.push(day.date);
         continue;
       }
       series[p].push({ date: day.date, time: time! });
@@ -401,7 +494,12 @@ export function planSync(
     const when = s.dates.length === 1
       ? shortDate(s.dates[0])
       : `${shortDate(s.dates[0])}–${shortDate(s.dates[s.dates.length - 1])}, ${s.dates.length} days`;
-    warnings.push(`${LABEL[s.p]} "${s.raw}" ${s.problem} (${when}) — skipped.`);
+    warnings.push(
+      s.raws.size === 1
+        ? `${LABEL[s.p]} "${s.raw}" ${s.problem} (${when}) — skipped.`
+        : `${LABEL[s.p]} ${s.problem.replace(/\s*\(.*\)$/, '')} on ${s.dates.length} days (${shortDate(s.dates[0])}–${shortDate(s.dates[s.dates.length - 1])}), ` +
+            `e.g. "${s.raw}" with adhan ${s.problem.match(/\(([^)]*)\)$/)?.[1] ?? 'the same'} — skipped.`,
+    );
   }
 
   const updateNow: SyncPlan['updateNow'] = [];

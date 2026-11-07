@@ -86,20 +86,23 @@ export function parseAddress(address: string): ParsedAddress {
   const zipMatches = address.match(/\b\d{5}\b/g);
   const postalCode = zipMatches ? zipMatches[zipMatches.length - 1] : "";
 
-  // City: prefer a known Tampa Bay city name found anywhere in the string.
-  let city = "";
-  for (const c of KNOWN_CITIES) {
-    if (new RegExp(`\\b${c.replace(/\./g, "\\.")}\\b`, "i").test(address)) {
-      city = c;
-      break;
+  // City: in a structured address ("…, Kissimmee, FL 34758") the part just before
+  // "FL" is the city. A street name can contain another city's name ("Old Tampa
+  // Hwy" in Kissimmee), so trust that part first — unless it's a street line.
+  const parts = address.split(",").map((s) => s.trim()).filter(Boolean);
+  const flIdx = parts.findIndex((p) => /\bFL\b/i.test(p));
+  let city = flIdx > 0 && !/\d/.test(parts[flIdx - 1]) ? parts[flIdx - 1] : "";
+  // Otherwise (free-form addresses) look for a known Tampa Bay city name anywhere.
+  if (!city) {
+    for (const c of KNOWN_CITIES) {
+      if (new RegExp(`\\b${c.replace(/\./g, "\\.")}\\b`, "i").test(address)) {
+        city = c;
+        break;
+      }
     }
   }
-  // Fallback: the comma-separated part just before "FL".
-  if (!city) {
-    const parts = address.split(",").map((s) => s.trim()).filter(Boolean);
-    const flIdx = parts.findIndex((p) => /\bFL\b/i.test(p));
-    if (flIdx > 0) city = parts[flIdx - 1];
-  }
+  // Last resort: the part before "FL", even if it carries a number.
+  if (!city && flIdx > 0) city = parts[flIdx - 1];
 
   // Street: the first comma segment when present (handles city names that are
   // themselves part of a street, e.g. "560 Clearwater Largo road"); otherwise
