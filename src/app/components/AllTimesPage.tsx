@@ -27,7 +27,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
   const [canShareFiles, setCanShareFiles] = useState(false);
 
   useEffect(() => {
-    document.title = 'Tampa Bay Iqama Times — All Masjids | Daimun';
+    document.title = 'Tampa Bay & Orlando Iqama Times — All Masjids | Daimun';
     // Share-sheet with a picture is a phone feature; only offer it where it works.
     try {
       const probe = new File([''], 'x.png', { type: 'image/png' });

@@ -51,7 +51,7 @@ export function MobileMiniHero({ mosqueCount }: MobileMiniHeroProps) {
           className="text-xl font-semibold text-gray-900 dark:text-white mb-1.5 tracking-tight leading-snug"
           style={{ fontFamily: "'Exo 2', sans-serif" }}
         >
-          Adhan and Iqama times for Tampa Bay.
+          Adhan and Iqama times for Tampa Bay &amp; Orlando.
         </h2>
         <p className="text-sm text-gray-600 dark:text-white/55 leading-relaxed mb-4">
           Notifications, events, Qibla compass, and more in the app.

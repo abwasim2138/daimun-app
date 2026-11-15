@@ -97,7 +97,7 @@ export function DesktopHero({ mosqueCount }: DesktopHeroProps) {
               className="text-4xl xl:text-[2.75rem] font-semibold text-gray-900 dark:text-white mb-4 tracking-tight leading-[1.15]"
               style={{ fontFamily: "'Exo 2', sans-serif" }}
             >
-              Adhan and Iqama times for Tampa Bay.
+              Adhan and Iqama times for Tampa Bay &amp; Orlando.
             </h1>
             <p className="text-gray-600 dark:text-white/55 text-lg leading-relaxed mb-8 max-w-md">
               Notifications, events, Qibla compass, and more in the app.

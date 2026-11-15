@@ -60,9 +60,14 @@ export async function fetchMosque(id: string): Promise<Mosque | null> {
   return all.find((m) => m.id === id) ?? null;
 }
 
-// Every city Daimun currently serves in the Tampa Bay area. Matching against a
-// known list is far more reliable than parsing wildly inconsistent addresses.
+// Every city Daimun currently serves in the Tampa Bay and Orlando areas. Matching
+// against a known list is far more reliable than parsing wildly inconsistent
+// addresses. Order matters: the first match wins, so multi-word names come before
+// their parts, and Orlando-area cities before "Tampa" (Old Tampa Hwy, Kissimmee).
 const KNOWN_CITIES = [
+  "Altamonte Springs", "Winter Garden", "Winter Park", "Lake Mary", "Saint Cloud",
+  "St. Cloud", "St Cloud", "Kissimmee", "Longwood", "Casselberry", "Sanford",
+  "Apopka", "Oviedo", "Maitland", "Orlando",
   "St. Petersburg", "St Petersburg", "Saint Petersburg", "Tarpon Springs",
   "Wesley Chapel", "Spring Hill", "Land O Lakes", "New Port Richey",
   "Pinellas Park", "Palm Harbor", "Plant City", "Apollo Beach",
@@ -92,7 +97,7 @@ export function parseAddress(address: string): ParsedAddress {
   const parts = address.split(",").map((s) => s.trim()).filter(Boolean);
   const flIdx = parts.findIndex((p) => /\bFL\b/i.test(p));
   let city = flIdx > 0 && !/\d/.test(parts[flIdx - 1]) ? parts[flIdx - 1] : "";
-  // Otherwise (free-form addresses) look for a known Tampa Bay city name anywhere.
+  // Otherwise (free-form addresses) look for a known city name anywhere.
   if (!city) {
     for (const c of KNOWN_CITIES) {
       if (new RegExp(`\\b${c.replace(/\./g, "\\.")}\\b`, "i").test(address)) {

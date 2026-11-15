@@ -62,7 +62,7 @@ export function buildAllTimes(mosques: Mosque[], date: Date): AllTimesModel {
   };
 }
 
-export const SHEET_TITLE = 'Tampa Bay Iqama Times';
+export const SHEET_TITLE = 'Tampa Bay & Orlando Iqama Times';
 export const SHEET_NOTE = 'Iqama (congregation) times. Times can change — please confirm with your masjid.';
 export const SHEET_URL = 'daimun.app/prayer-times';
 

@@ -7,8 +7,8 @@
 #   seo.ts     — injects per-page SEO meta + JSON-LD into the SPA shell
 #   sitemap.ts — serves a live /sitemap.xml built from the masjid list
 #
-# Scheduled functions live in netlify/functions/ (the default directory):
-#   timesync.mts — twice-daily trigger for the automatic iqama-time sync
+# The twice-daily iqama-time sync is triggered from Supabase (pg_cron job
+# 'timesync-twice-daily' → POST /timesync/run), not from Netlify.
 
 # Embeddable widget — its own lightweight page, not the app shell.
 # Must stay above the SPA fallback (first match wins).

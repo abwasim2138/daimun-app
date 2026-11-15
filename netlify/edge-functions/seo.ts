@@ -14,14 +14,14 @@ import {
 // Static content pages get hand-written, keyword-aware meta.
 const STATIC_META: Record<string, { title: string; description: string }> = {
   "/qibla": {
-    title: "Qibla Direction Finder — Tampa Bay | Daimun",
+    title: "Qibla Direction Finder — Tampa Bay & Orlando | Daimun",
     description:
-      "Find the exact Qibla direction toward the Kaaba from anywhere in Tampa Bay. A simple, accurate compass for your daily prayers.",
+      "Find the exact Qibla direction toward the Kaaba from anywhere in Tampa Bay or Orlando. A simple, accurate compass for your daily prayers.",
   },
   "/etiquette": {
     title: "Masjid Etiquette & Adab — Daimun",
     description:
-      "A friendly guide to masjid etiquette (adab): how to enter, pray, and behave in the mosque. Perfect for new Muslims and visitors in Tampa Bay.",
+      "A friendly guide to masjid etiquette (adab): how to enter, pray, and behave in the mosque. Perfect for new Muslims and visitors in Tampa Bay and Orlando.",
   },
   "/volunteers": {
     title: "Volunteer at Tampa Bay Masjids — Daimun",
@@ -49,9 +49,9 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
       "Your complete guide to Eid al-Fitr and Eid al-Adha: the Eid prayer, sunnahs of the day, and etiquette.",
   },
   "/eid-times": {
-    title: "Eid Prayer Times — Tampa Bay Masjids | Daimun",
+    title: "Eid Prayer Times — Tampa Bay & Orlando Masjids | Daimun",
     description:
-      "Eid al-Fitr and Eid al-Adha salah times for masjids across Tampa Bay. Find the Eid prayer nearest you.",
+      "Eid al-Fitr and Eid al-Adha salah times for masjids across Tampa Bay and Orlando. Find the Eid prayer nearest you.",
   },
   "/deeds": {
     title: "Cover a Masjid's Electric or Water Bill — Tampa Bay | Daimun",
@@ -59,9 +59,9 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
       "Sponsor a Tampa Bay masjid's electricity or water bill and share in every deed it makes possible — the light on the path to Fajr, the wudū before every salah.",
   },
   "/prayer-times": {
-    title: "Tampa Bay Iqama Times — All Masjids in One Table | Daimun",
+    title: "Tampa Bay & Orlando Iqama Times — All Masjids in One Table | Daimun",
     description:
-      "Iqama times for every Tampa Bay masjid in one table — Fajr, Dhuhr, Asr, Maghrib, Isha and Jumuah. Print it or save it as an image for your phone.",
+      "Iqama times for every Tampa Bay and Orlando masjid in one table — Fajr, Dhuhr, Asr, Maghrib, Isha and Jumuah. Print it or save it as an image for your phone.",
   },
   "/whats-new": {
     title: "What's New — Daimun",
@@ -69,22 +69,22 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
   },
   "/roadmap": {
     title: "Roadmap — Daimun",
-    description: "What we're building next for Tampa Bay's masjids and Muslim community.",
+    description: "What we're building next for Tampa Bay and Orlando's masjids and Muslim community.",
   },
   "/join": {
     title: "Add Your Masjid to Daimun",
     description:
-      "Are you a masjid admin in Tampa Bay? Add your masjid to Daimun so the community can find your prayer and iqama times.",
+      "Are you a masjid admin in Tampa Bay or Orlando? Add your masjid to Daimun so the community can find your prayer and iqama times.",
   },
   "/android": {
     title: "Daimun for Android — Early Access",
     description:
-      "Get early access to the Daimun Android app for Tampa Bay prayer and iqama times.",
+      "Get early access to the Daimun Android app for Tampa Bay and Orlando prayer and iqama times.",
   },
   "/get-app": {
     title: "Get the Daimun App",
     description:
-      "Download Daimun for prayer and iqama times across Tampa Bay masjids.",
+      "Download Daimun for prayer and iqama times across Tampa Bay and Orlando masjids.",
   },
 };
 
@@ -213,7 +213,7 @@ async function homeSeo(html: string): Promise<string> {
   const itemList = {
     "@context": "https://schema.org",
     "@type": "ItemList",
-    name: "Masjids in the Tampa Bay area on Daimun",
+    name: "Masjids in Tampa Bay and Orlando on Daimun",
     numberOfItems: mosques.length,
     itemListElement: mosques.map((m, i) => {
       const { city } = parseAddress(m.address);
@@ -239,8 +239,8 @@ async function homeSeo(html: string): Promise<string> {
     })
     .join("");
   const crawlBlock = `<div id="seo-content" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">
-      <h1>Prayer &amp; Iqama Times for Tampa Bay Masjids</h1>
-      <p>Daimun lists accurate daily prayer times and iqama times for masjids across the Tampa Bay area, including Tampa, Brandon, Clearwater, Sarasota, Wesley Chapel and more.</p>
+      <h1>Prayer &amp; Iqama Times for Tampa Bay &amp; Orlando Masjids</h1>
+      <p>Daimun lists accurate daily prayer times and iqama times for masjids across Tampa Bay and Orlando, including Tampa, Brandon, Clearwater, Sarasota, Wesley Chapel, Orlando, Kissimmee, Sanford and more.</p>
       <ul>${links}</ul>
     </div>`;
   return injectBody(html, crawlBlock);
