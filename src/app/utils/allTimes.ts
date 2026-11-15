@@ -17,9 +17,80 @@ export const PRAYER_COLUMNS = [
   { key: 'isha', label: 'Isha' },
 ] as const;
 
+// ── Regions ──────────────────────────────────────────────────────────────
+
+export type RegionKey = 'tampa' | 'orlando';
+
+/** Each masjid belongs to whichever centre it is closest to. */
+export const REGIONS: { key: RegionKey; label: string; lat: number; lng: number }[] = [
+  { key: 'tampa', label: 'Tampa Bay', lat: 27.9506, lng: -82.4572 },
+  { key: 'orlando', label: 'Orlando', lat: 28.5384, lng: -81.3789 },
+];
+
+export const regionLabel = (key: RegionKey) => REGIONS.find((r) => r.key === key)!.label;
+export const isRegionKey = (v: unknown): v is RegionKey => REGIONS.some((r) => r.key === v);
+
+/** Great-circle distance in miles. */
+export function distanceMiles(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 3959;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const a =
+    Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function regionOf(lat: number, lng: number): RegionKey {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (!lat && !lng)) return 'tampa';
+  return REGIONS.reduce((best, r) =>
+    distanceMiles(lat, lng, r.lat, r.lng) < distanceMiles(lat, lng, best.lat, best.lng) ? r : best,
+  ).key;
+}
+
+// ── City from an address ─────────────────────────────────────────────────
+
+// Fallback for addresses that aren't "street, City, FL ZIP". Multi-word names first.
+const KNOWN_CITIES = [
+  'St. Petersburg', 'St Petersburg', 'Saint Petersburg', 'Tarpon Springs', 'Wesley Chapel', 'Spring Hill',
+  'Land O Lakes', 'New Port Richey', 'Pinellas Park', 'Palm Harbor', 'Plant City', 'Apollo Beach',
+  'Altamonte Springs', 'Winter Garden', 'Winter Park', 'Lake Mary', 'Saint Cloud', 'St. Cloud', 'St Cloud',
+  'Thonotosassa', 'Gibsonton', 'Clearwater', 'Bradenton', 'Zephyrhills', 'Riverview', 'Seffner', 'Valrico',
+  'Kissimmee', 'Longwood', 'Casselberry', 'Sanford', 'Apopka', 'Oviedo', 'Maitland', 'Orlando', 'Lakeland',
+  'Brandon', 'Sarasota', 'Dunedin', 'Bartow', 'Ruskin', 'Largo', 'Lutz', 'Tampa',
+];
+
+/**
+ * The city named in an address. In "street, City, FL ZIP" the part just before
+ * the state is the city; that is checked first because a street can contain
+ * another city's name ("Old Tampa Hwy" in Kissimmee).
+ */
+export function cityOf(address: string | undefined): string {
+  return tidyCity(rawCityOf(address));
+}
+
+/** "Saint Cloud" and "St Cloud" are the same place: show one spelling. */
+const tidyCity = (c: string) => c.replace(/^(?:Saint|St)\.?\s+/i, 'St. ');
+
+function rawCityOf(address: string | undefined): string {
+  if (!address) return '';
+  const parts = address.split(',').map((s) => s.trim()).filter(Boolean);
+  const fl = parts.findIndex((p) => /\bFL\b/i.test(p));
+  if (fl > 0 && !/\d/.test(parts[fl - 1])) return parts[fl - 1];
+  for (const c of KNOWN_CITIES) {
+    if (new RegExp(`\\b${c.replace(/\./g, '\\.')}\\b`, 'i').test(address)) return c;
+  }
+  return fl > 0 ? parts[fl - 1].replace(/\d+/g, '').trim() : '';
+}
+
+// ── The sheet ────────────────────────────────────────────────────────────
+
 export interface AllTimesRow {
   id: string;
   name: string;
+  city: string;
+  region: RegionKey;
+  lat: number;
+  lng: number;
   /** Iqama time per PRAYER_COLUMNS entry, or null when the masjid doesn't hold that prayer. */
   times: (string | null)[];
   /** Khutbah times, one per Jumuah slot. */
@@ -29,8 +100,12 @@ export interface AllTimesRow {
 export interface AllTimesModel {
   dateLabel: string;
   hijriLabel: string;
+  /** All masjids, A–Z. Filter and re-sort with rowsFor(). */
   rows: AllTimesRow[];
 }
+
+const byName = (a: AllTimesRow, b: AllTimesRow) =>
+  a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
 
 export function buildAllTimes(mosques: Mosque[], date: Date): AllTimesModel {
   const rows: AllTimesRow[] = [];
@@ -46,6 +121,10 @@ export function buildAllTimes(mosques: Mosque[], date: Date): AllTimesModel {
       rows.push({
         id: m.id,
         name: m.name,
+        city: cityOf(m.address),
+        region: regionOf(m.latitude, m.longitude),
+        lat: m.latitude,
+        lng: m.longitude,
         times: PRAYER_COLUMNS.map((c) => (offered(c.key) ? t[c.key].iqama : null)),
         jumuah: j.map((x) => x.khutbah).filter(Boolean),
       });
@@ -53,7 +132,7 @@ export function buildAllTimes(mosques: Mosque[], date: Date): AllTimesModel {
       // One masjid with bad data shouldn't take the whole sheet down.
     }
   }
-  rows.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+  rows.sort(byName);
 
   return {
     dateLabel: date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
@@ -62,9 +141,37 @@ export function buildAllTimes(mosques: Mosque[], date: Date): AllTimesModel {
   };
 }
 
-export const SHEET_TITLE = 'Tampa Bay & Orlando Iqama Times';
+export type SortKey = 'distance' | 'name';
+export interface LatLng { lat: number; lng: number }
+
+/** Distance in miles from `from` to each masjid, by id. */
+export function distancesFrom(rows: AllTimesRow[], from: LatLng | null): Map<string, number> {
+  const out = new Map<string, number>();
+  if (from) for (const r of rows) out.set(r.id, distanceMiles(from.lat, from.lng, r.lat, r.lng));
+  return out;
+}
+
+/** One region's rows in the chosen order. Nearest falls back to A–Z for ties and when there is no location. */
+export function rowsFor(model: AllTimesModel, region: RegionKey, sort: SortKey, distances: Map<string, number>): AllTimesRow[] {
+  const rows = model.rows.filter((r) => r.region === region);
+  if (sort === 'distance' && distances.size) {
+    return [...rows].sort((a, b) => (distances.get(a.id)! - distances.get(b.id)!) || byName(a, b));
+  }
+  return [...rows].sort(byName);
+}
+
+export const sheetTitle = (region: RegionKey) => `${regionLabel(region)} Iqama Times`;
+export const sheetUrl = (region: RegionKey) => (region === 'tampa' ? 'daimun.app/prayer-times' : `daimun.app/prayer-times?region=${region}`);
 export const SHEET_NOTE = 'Iqama (congregation) times. Times can change — please confirm with your masjid.';
-export const SHEET_URL = 'daimun.app/prayer-times';
+
+/** What gets drawn to a picture: one region, in the order the person is looking at. */
+export interface AllTimesImageView {
+  title: string;
+  url: string;
+  dateLabel: string;
+  hijriLabel: string;
+  rows: AllTimesRow[];
+}
 
 // ── Picture ──────────────────────────────────────────────────────────────
 
@@ -72,16 +179,44 @@ const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, 
 
 /**
  * Draw the sheet as a PNG. Always light and fixed-width so it reads the same
- * on any phone, in any theme, however it's shared.
+ * on any phone, in any theme, however it's shared. Distance is left out: it is
+ * personal to whoever is looking, and the picture gets passed around.
  */
-export function renderAllTimesImage(model: AllTimesModel): Promise<Blob> {
+export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
   const SCALE = 2; // retina-sharp when zoomed on a phone
   const W = 980, PAD = 32;
   const NAME_W = 286, TIME_W = 96, JUMUAH_W = 130; // 286 + 5·96 + 130 = 896 = W − 2·PAD
-  const HEAD_H = 118, COLHEAD_H = 46, ROW_MIN = 52, LINE_H = 22, FOOT_H = 84;
+  const HEAD_H = 118, COLHEAD_H = 46, ROW_MIN = 64, LINE_H = 22, FOOT_H = 84;
 
-  const rowH = (r: AllTimesRow) => Math.max(ROW_MIN, Math.max(r.jumuah.length, 1) * LINE_H + 30);
-  const H = HEAD_H + COLHEAD_H + model.rows.reduce((h, r) => h + rowH(r), 0) + FOOT_H;
+  const NAME_FONT = `600 18px ${FONT}`;
+  const NAME_LINE = 22, CITY_H = 20;
+
+  const measure = document.createElement('canvas').getContext('2d');
+  if (!measure) return Promise.reject(new Error('Image drawing is not available in this browser.'));
+  measure.font = NAME_FONT;
+  /** Break a name at word boundaries into at most two lines; only a very long second line gets an ellipsis. */
+  const wrapName = (name: string): string[] => {
+    const maxW = NAME_W - 16;
+    if (measure.measureText(name).width <= maxW) return [name];
+    const words = name.split(' ');
+    let first = '';
+    let i = 0;
+    for (; i < words.length; i++) {
+      const next = first ? `${first} ${words[i]}` : words[i];
+      if (first && measure.measureText(next).width > maxW) break;
+      first = next;
+    }
+    let second = words.slice(i).join(' ');
+    while (second.length > 1 && measure.measureText(second).width > maxW) second = `${second.slice(0, -2).trimEnd()}…`;
+    return second ? [first, second] : [first];
+  };
+  const layout = new Map(view.rows.map((r) => [r.id, wrapName(r.name)]));
+
+  const rowH = (r: AllTimesRow) => {
+    const nameBlock = layout.get(r.id)!.length * NAME_LINE + (r.city ? CITY_H : 0);
+    return Math.max(ROW_MIN, nameBlock + 26, Math.max(r.jumuah.length, 1) * LINE_H + 30);
+  };
+  const H = HEAD_H + COLHEAD_H + view.rows.reduce((h, r) => h + rowH(r), 0) + FOOT_H;
 
   const canvas = document.createElement('canvas');
   canvas.width = W * SCALE;
@@ -97,46 +232,42 @@ export function renderAllTimesImage(model: AllTimesModel): Promise<Blob> {
     ctx.textBaseline = 'middle';
     ctx.fillText(s, x, y);
   };
-  const fit = (s: string, maxW: number, font: string) => {
-    ctx.font = font;
-    if (ctx.measureText(s).width <= maxW) return s;
-    let t = s;
-    while (t.length > 1 && ctx.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);
-    return `${t.trimEnd()}…`;
-  };
-
   // Page + header band
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#111827';
   ctx.fillRect(0, 0, W, HEAD_H);
-  text(SHEET_TITLE, PAD, 42, `700 32px ${FONT}`, '#FFFFFF');
-  text(`${model.dateLabel}  ·  ${model.hijriLabel}`, PAD, 82, `400 17px ${FONT}`, '#D1D5DB');
+  text(view.title, PAD, 42, `700 32px ${FONT}`, '#FFFFFF');
+  text(`${view.dateLabel}  ·  ${view.hijriLabel}`, PAD, 82, `400 17px ${FONT}`, '#D1D5DB');
   text('Dāimūn', W - PAD, 42, `700 20px ${FONT}`, '#34D399', 'right');
 
   // Column headings
   let y = HEAD_H;
-  ctx.fillStyle = '#F3F4F6';
+  ctx.fillStyle = '#E5E7EB';
   ctx.fillRect(0, y, W, COLHEAD_H);
   const colX = (i: number) => PAD + NAME_W + i * TIME_W + TIME_W / 2; // centre of prayer column i
   const jumuahX = PAD + NAME_W + 5 * TIME_W + JUMUAH_W / 2;
-  text('MASJID', PAD, y + COLHEAD_H / 2, `700 13px ${FONT}`, '#4B5563');
-  PRAYER_COLUMNS.forEach((c, i) => text(c.label.toUpperCase(), colX(i), y + COLHEAD_H / 2, `700 13px ${FONT}`, '#4B5563', 'center'));
-  text('JUMUAH', jumuahX, y + COLHEAD_H / 2, `700 13px ${FONT}`, '#4B5563', 'center');
+  text('MASJID', PAD, y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151');
+  PRAYER_COLUMNS.forEach((c, i) => text(c.label.toUpperCase(), colX(i), y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151', 'center'));
+  text('JUMUAH', jumuahX, y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151', 'center');
   y += COLHEAD_H;
 
-  // Rows
-  model.rows.forEach((r, idx) => {
+  // Rows — every other row is shaded so the eye can follow a line across
+  view.rows.forEach((r, idx) => {
     const h = rowH(r);
     if (idx % 2 === 1) {
-      ctx.fillStyle = '#F9FAFB';
+      ctx.fillStyle = '#F3F4F6';
       ctx.fillRect(0, y, W, h);
     }
     ctx.fillStyle = '#E5E7EB';
     ctx.fillRect(0, y + h - 1, W, 1);
 
     const mid = y + h / 2;
-    text(fit(r.name, NAME_W - 16, `600 18px ${FONT}`), PAD, mid, `600 18px ${FONT}`, '#111827');
+    const lines = layout.get(r.id)!;
+    const block = lines.length * NAME_LINE + (r.city ? CITY_H : 0);
+    const top = mid - block / 2;
+    lines.forEach((ln, i) => text(ln, PAD, top + NAME_LINE / 2 + i * NAME_LINE, NAME_FONT, '#111827'));
+    if (r.city) text(r.city, PAD, top + lines.length * NAME_LINE + CITY_H / 2, `400 14px ${FONT}`, '#6B7280');
     r.times.forEach((t, i) =>
       text(t ?? '—', colX(i), mid, `500 17px ${FONT}`, t ? '#111827' : '#9CA3AF', 'center'),
     );
@@ -151,7 +282,7 @@ export function renderAllTimesImage(model: AllTimesModel): Promise<Blob> {
 
   // Footer
   text(SHEET_NOTE, PAD, y + 30, `400 14px ${FONT}`, '#6B7280');
-  text(SHEET_URL, PAD, y + 58, `600 15px ${FONT}`, '#059669');
+  text(view.url, PAD, y + 58, `600 15px ${FONT}`, '#059669');
 
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create the image.'))), 'image/png'),
