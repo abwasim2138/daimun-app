@@ -785,7 +785,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         method: 'POST',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ force: true }),
@@ -885,7 +885,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         method: 'POST',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ mosqueId, dateTime, notes }),
@@ -912,7 +912,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         method: 'DELETE',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
         },
       });
 
@@ -935,7 +935,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         method: 'PUT',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ mosqueId, dateTime, notes }),
@@ -1459,7 +1459,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         method: 'PUT',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(eventData),
@@ -1501,7 +1501,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         method: 'DELETE',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
         },
       });
 
@@ -1537,7 +1537,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         method: 'POST',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(changes),
@@ -1566,7 +1566,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         method: 'DELETE',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
         },
       });
 

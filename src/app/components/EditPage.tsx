@@ -97,7 +97,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'PUT',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(updates),
@@ -130,7 +130,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'DELETE',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
         },
       });
 
@@ -152,7 +152,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'DELETE',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
         },
       });
 
@@ -174,7 +174,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'POST',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(event),
@@ -199,7 +199,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'PUT',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(updates),
@@ -226,7 +226,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'POST',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(announcement),
@@ -251,7 +251,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'DELETE',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
         },
       });
 
@@ -273,7 +273,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'POST',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(changes),
@@ -299,7 +299,7 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
         method: 'DELETE',
         headers: {
           'apikey': publicAnonKey,
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': `Bearer ${accessToken}`,
         },
       });
 

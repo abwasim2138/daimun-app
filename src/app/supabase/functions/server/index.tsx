@@ -109,6 +109,44 @@ async function requireAuth(c: any, next: any) {
   }
 }
 
+// ── Admin authorization ───────────────────────────────────────────────────────
+// requireAuth only proves "a signed-in user". Masjid data is also scoped per
+// admin: `admin-scope:<email>` holds { allowedMosqueIds }. No scope record =
+// unrestricted ("super admin"), the same rule GET /auth/my-scope reports to the
+// web and iOS admin screens. The client hides what you can't edit, but only
+// these checks actually stop a request.
+
+/** Masjid ids this user may modify, or null when unrestricted. Fails closed. */
+async function getAdminScope(user: any): Promise<string[] | null> {
+  const email = String(user?.email || '').toLowerCase().trim();
+  if (!email) return [];
+  const scope = await kv.get(`admin-scope:${email}`);
+  if (!scope) return null;
+  return Array.isArray(scope.allowedMosqueIds) ? scope.allowedMosqueIds.map(String) : [];
+}
+
+/** A 403 response if this user may not modify `mosqueId`, else null. */
+async function mosqueAccessDenied(c: any, mosqueId: unknown): Promise<Response | null> {
+  const scope = await getAdminScope(c.get('user'));
+  if (scope === null || scope.includes(String(mosqueId))) return null;
+  return c.json({ error: 'Forbidden - your account is not assigned to this masjid' }, 403);
+}
+
+/** Use after requireAuth on routes whose URL param names the masjid being changed. */
+const requireMosqueAccess = (param = 'id') => async (c: any, next: any) => {
+  const denied = await mosqueAccessDenied(c, c.req.param(param));
+  if (denied) return denied;
+  await next();
+};
+
+/** Use after requireAuth on routes only an unrestricted admin may call. */
+async function requireSuperAdmin(c: any, next: any) {
+  if ((await getAdminScope(c.get('user'))) !== null) {
+    return c.json({ error: 'Forbidden - this action needs an unrestricted admin account' }, 403);
+  }
+  await next();
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // ██  MOSQUES
 // ══════════════════════════════════════════════════════════════════════════════
@@ -194,7 +232,7 @@ app.get('/mosques/:id', async (c) => {
   }
 });
 
-app.post('/mosques', async (c) => {
+app.post('/mosques', requireAuth, requireSuperAdmin, async (c) => {
   try {
     const body = await c.req.json();
     const id = body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -207,7 +245,7 @@ app.post('/mosques', async (c) => {
   }
 });
 
-app.put('/mosques/:id', async (c) => {
+app.put('/mosques/:id', requireAuth, requireMosqueAccess('id'), async (c) => {
   try {
     const id = c.req.param('id');
     const updates = await c.req.json();
@@ -222,7 +260,7 @@ app.put('/mosques/:id', async (c) => {
   }
 });
 
-app.delete('/mosques/:id', async (c) => {
+app.delete('/mosques/:id', requireAuth, requireMosqueAccess('id'), async (c) => {
   try {
     const id = c.req.param('id');
     await kv.del(`mosque:${id}`);
@@ -450,7 +488,7 @@ function detectScraper(
   return null;
 }
 
-app.post('/mosques/:id/scrape', requireAuth, async (c) => {
+app.post('/mosques/:id/scrape', requireAuth, requireMosqueAccess('id'), async (c) => {
   try {
     const id = c.req.param('id');
     const mosque: any = await kv.get(`mosque:${id}`);
@@ -516,7 +554,7 @@ app.post('/mosques/:id/scrape', requireAuth, async (c) => {
 
 // ── Mosque Events ─────────────────────────────────────────────────────────────
 
-app.post('/mosques/:id/events', async (c) => {
+app.post('/mosques/:id/events', requireAuth, requireMosqueAccess('id'), async (c) => {
   try {
     const mosqueId = c.req.param('id');
     const eventData = await c.req.json();
@@ -535,7 +573,7 @@ app.post('/mosques/:id/events', async (c) => {
   }
 });
 
-app.delete('/mosques/:mosqueId/events/:eventId', async (c) => {
+app.delete('/mosques/:mosqueId/events/:eventId', requireAuth, requireMosqueAccess('mosqueId'), async (c) => {
   try {
     const mosqueId = c.req.param('mosqueId');
     const eventId = c.req.param('eventId');
@@ -551,7 +589,7 @@ app.delete('/mosques/:mosqueId/events/:eventId', async (c) => {
   }
 });
 
-app.put('/mosques/:mosqueId/events/:eventId', async (c) => {
+app.put('/mosques/:mosqueId/events/:eventId', requireAuth, requireMosqueAccess('mosqueId'), async (c) => {
   try {
     const mosqueId = c.req.param('mosqueId');
     const eventId = c.req.param('eventId');
@@ -572,7 +610,7 @@ app.put('/mosques/:mosqueId/events/:eventId', async (c) => {
 
 // ── Mosque Announcements ──────────────────────────────────────────────────────
 
-app.post('/mosques/:id/announcements', async (c) => {
+app.post('/mosques/:id/announcements', requireAuth, requireMosqueAccess('id'), async (c) => {
   try {
     const mosqueId = c.req.param('id');
     const announcementData = await c.req.json();
@@ -591,7 +629,7 @@ app.post('/mosques/:id/announcements', async (c) => {
   }
 });
 
-app.delete('/mosques/:mosqueId/announcements/:announcementId', async (c) => {
+app.delete('/mosques/:mosqueId/announcements/:announcementId', requireAuth, requireMosqueAccess('mosqueId'), async (c) => {
   try {
     const mosqueId = c.req.param('mosqueId');
     const announcementId = c.req.param('announcementId');
@@ -609,7 +647,7 @@ app.delete('/mosques/:mosqueId/announcements/:announcementId', async (c) => {
 
 // ── Mosque Scheduled Time Changes ─────────────────────────────────────────────
 
-app.post('/mosques/:id/scheduled-changes', async (c) => {
+app.post('/mosques/:id/scheduled-changes', requireAuth, requireMosqueAccess('id'), async (c) => {
   try {
     const mosqueId = c.req.param('id');
     const body = await c.req.json();
@@ -633,7 +671,7 @@ app.post('/mosques/:id/scheduled-changes', async (c) => {
   }
 });
 
-app.delete('/mosques/:mosqueId/scheduled-changes/:changeId', async (c) => {
+app.delete('/mosques/:mosqueId/scheduled-changes/:changeId', requireAuth, requireMosqueAccess('mosqueId'), async (c) => {
   try {
     const mosqueId = c.req.param('mosqueId');
     const changeId = c.req.param('changeId');
@@ -679,11 +717,13 @@ app.get('/janazas', async (c) => {
   }
 });
 
-app.post('/janazas', async (c) => {
+app.post('/janazas', requireAuth, async (c) => {
   try {
     const body = await c.req.json();
     const { mosqueId, dateTime, notes } = body;
     if (!mosqueId || !dateTime) return c.json({ error: 'Mosque ID and date/time are required' }, 400);
+    const denied = await mosqueAccessDenied(c, mosqueId);
+    if (denied) return denied;
     const janazaId = `janaza-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     const janaza = { id: janazaId, mosqueId, dateTime, notes: notes || '', createdAt: new Date().toISOString() };
     await kv.set(`janaza:${janazaId}`, janaza);
@@ -694,9 +734,14 @@ app.post('/janazas', async (c) => {
   }
 });
 
-app.delete('/janazas/:id', async (c) => {
+app.delete('/janazas/:id', requireAuth, async (c) => {
   try {
     const id = c.req.param('id');
+    const existing = await kv.get(`janaza:${id}`);
+    if (existing) {
+      const denied = await mosqueAccessDenied(c, existing.mosqueId);
+      if (denied) return denied;
+    }
     await kv.del(`janaza:${id}`);
     return c.json({ success: true });
   } catch (error) {
@@ -705,15 +750,20 @@ app.delete('/janazas/:id', async (c) => {
   }
 });
 
-app.put('/janazas/:id', async (c) => {
+app.put('/janazas/:id', requireAuth, async (c) => {
   try {
     const id = c.req.param('id');
     const { mosqueId, dateTime, notes } = await c.req.json();
     if (!mosqueId || !dateTime) return c.json({ error: 'Missing required fields' }, 400);
+    // Must be allowed to use the masjid it is being (re)assigned to, and to the one it is on now.
+    const denied = await mosqueAccessDenied(c, mosqueId);
+    if (denied) return denied;
     const mosque = await kv.get(`mosque:${mosqueId}`);
     if (!mosque) return c.json({ error: 'Mosque not found' }, 404);
     const existingJanaza = await kv.get(`janaza:${id}`);
     if (!existingJanaza) return c.json({ error: 'Janaza alert not found' }, 404);
+    const deniedCurrent = await mosqueAccessDenied(c, existingJanaza.mosqueId);
+    if (deniedCurrent) return deniedCurrent;
     const updatedJanaza = {
       id, mosqueId, dateTime, notes: notes || '',
       createdAt: existingJanaza.createdAt,
@@ -735,6 +785,14 @@ app.post('/initialize', async (c) => {
   try {
     const body = await c.req.json().catch(() => ({}));
     const force = body.force === true;
+    if (force) {
+      // Deletes every masjid, so only an unrestricted admin may ask for it.
+      let allowed = false;
+      const rejected = await requireAuth(c, async () => {
+        await requireSuperAdmin(c, async () => { allowed = true; });
+      });
+      if (!allowed) return rejected ?? c.json({ error: 'Forbidden' }, 403);
+    }
     const mosques = await kv.getByPrefix('mosque:');
     if (mosques && mosques.length > 0 && !force) {
       return c.json({ message: 'Already initialized', count: mosques.length });
@@ -1125,7 +1183,7 @@ app.delete('/auth/access-requests/:id', requireAuth, async (c) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 // Save scope for a user by email (super admin sets which masjids a contributor can see)
-app.put('/auth/admin-scope', requireAuth, async (c) => {
+app.put('/auth/admin-scope', requireAuth, requireSuperAdmin, async (c) => {
   try {
     const { email, allowedMosqueIds } = await c.req.json();
     if (!email) return c.json({ error: 'Email is required' }, 400);
@@ -1162,7 +1220,7 @@ app.get('/auth/my-scope', requireAuth, async (c) => {
 });
 
 // List all scopes (super admin overview)
-app.get('/auth/admin-scopes', requireAuth, async (c) => {
+app.get('/auth/admin-scopes', requireAuth, requireSuperAdmin, async (c) => {
   try {
     const scopes = await kv.getByPrefix('admin-scope:');
     return c.json({ scopes: scopes || [] });
