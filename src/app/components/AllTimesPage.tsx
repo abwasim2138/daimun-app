@@ -20,6 +20,24 @@ const isoDay = (d: Date) =>
 
 const miles = (d: number) => (d < 0.1 ? '<0.1' : d < 10 ? d.toFixed(1) : String(Math.round(d)));
 
+/** "6:00 AM" → the time at full size with a small, muted AM/PM, so the numbers are what the eye lands on. */
+function Time({ t }: { t: string }) {
+  const i = t.lastIndexOf(' ');
+  if (i < 0) return <>{t}</>;
+  return (
+    <>
+      {t.slice(0, i)}
+      <span className="ml-[3px] text-[9px] sm:text-[10px] font-medium uppercase tracking-wide text-gray-400 dark:text-white/35 print:text-gray-500">
+        {t.slice(i + 1)}
+      </span>
+    </>
+  );
+}
+
+// A faint eight-pointed star (khatam) tile for the header band — a quiet nod to Islamic geometry.
+const STAR_TILE =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='white' stroke-opacity='.1'%3E%3Crect x='15' y='15' width='26' height='26'/%3E%3Crect x='15' y='15' width='26' height='26' transform='rotate(45 28 28)'/%3E%3Ccircle cx='28' cy='28' r='3'/%3E%3C/g%3E%3C/svg%3E\")";
+
 /** ?region=orlando in the address bar, if it names a real region. */
 function regionFromUrl(): RegionKey | null {
   try {
@@ -227,20 +245,25 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
   const chip = (on: boolean) =>
     `inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm border transition-colors active:scale-[0.98] disabled:opacity-60 ${
       on
-        ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-transparent font-medium'
-        : 'bg-white dark:bg-white/[0.06] text-gray-700 dark:text-white/70 border-gray-200 dark:border-white/[0.12] hover:bg-gray-100 dark:hover:bg-white/[0.1]'
+        ? 'bg-emerald-600 text-white border-transparent font-medium shadow-sm'
+        : 'bg-white/80 dark:bg-white/[0.06] text-gray-700 dark:text-white/70 border-black/10 dark:border-white/[0.12] hover:bg-white dark:hover:bg-white/[0.1]'
     }`;
 
+  // The sheet's surfaces: warm paper tones in light mode. The pinned name cell needs its own solid colour per row.
+  const PAPER = 'bg-white dark:bg-[#1C1C1C] print:bg-white';
+  const BAND = 'bg-[#F6F1E7] dark:bg-[#252528] print:bg-[#F6F1E7]';
+  const GRID = 'border-l border-[#E8DFCE] dark:border-white/[0.06] print:border-gray-200';
+
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#0A0A0A]">
+    <div className="min-h-screen bg-[#EDE5D8] dark:bg-[#0A0A0A]">
       {/* Screen-only header: title + region switch stay in view while scrolling */}
-      <div className="print:hidden sticky top-0 z-10 bg-gray-50/90 dark:bg-[#0A0A0A]/90 backdrop-blur-xl border-b border-gray-200/50 dark:border-white/[0.06]">
+      <div className="print:hidden sticky top-0 z-10 bg-[#EDE5D8]/90 dark:bg-[#0A0A0A]/90 backdrop-blur-xl border-b border-black/[0.06] dark:border-white/[0.06]">
         <div className="max-w-4xl mx-auto px-4 pt-3 pb-3 space-y-3">
           <div className="flex items-center gap-3">
             <button
               onClick={onBack}
               aria-label="Back"
-              className="p-2 -ml-2 hover:bg-gray-100 dark:hover:bg-white/[0.08] rounded-xl transition-colors active:scale-95"
+              className="p-2 -ml-2 hover:bg-black/5 dark:hover:bg-white/[0.08] rounded-xl transition-colors active:scale-95"
             >
               <ArrowLeft className="w-5 h-5 text-gray-700 dark:text-white/80" />
             </button>
@@ -248,12 +271,13 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
               <h1 className="text-gray-900 dark:text-white truncate">Today's Iqama Times</h1>
               <p className="text-xs text-gray-500 dark:text-white/40 truncate">Every masjid, one list — current times</p>
             </div>
+            <span className="text-lg font-bold tracking-tight text-amber-500">Dāimūn</span>
           </div>
 
           <div
             role="tablist"
             aria-label="Region"
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-200/70 dark:bg-white/[0.08]"
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/[0.07] dark:bg-white/[0.08]"
           >
             {REGIONS.map((r) => {
               const on = region === r.key;
@@ -270,7 +294,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
                   }`}
                 >
                   {r.label}
-                  <span className={`text-xs tabular-nums ${on ? 'text-gray-500 dark:text-white/50' : 'text-gray-400 dark:text-white/30'}`}>
+                  <span className={`text-xs tabular-nums ${on ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400 dark:text-white/30'}`}>
                     {model ? counts[r.key] : ''}
                   </span>
                 </button>
@@ -303,7 +327,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
             <button
               onClick={saveImage}
               disabled={!model || busy !== null}
-              className={`${actionBtn} bg-gray-900 dark:bg-white text-white dark:text-gray-900`}
+              className={`${actionBtn} bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-sm`}
             >
               {busy === 'save' ? <Loader className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
               Save image
@@ -312,7 +336,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
               <button
                 onClick={shareImage}
                 disabled={!model || busy !== null}
-                className={`${actionBtn} bg-white dark:bg-white/[0.08] text-gray-800 dark:text-white border border-gray-200 dark:border-white/[0.1]`}
+                className={`${actionBtn} bg-white/80 dark:bg-white/[0.08] text-gray-800 dark:text-white border border-black/10 dark:border-white/[0.1]`}
               >
                 {busy === 'share' ? <Loader className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
                 Share
@@ -321,7 +345,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
             <button
               onClick={() => window.print()}
               disabled={!model}
-              className={`${actionBtn} bg-white dark:bg-white/[0.08] text-gray-800 dark:text-white border border-gray-200 dark:border-white/[0.1]`}
+              className={`${actionBtn} bg-white/80 dark:bg-white/[0.08] text-gray-800 dark:text-white border border-black/10 dark:border-white/[0.1]`}
             >
               <Printer className="w-4 h-4" />
               Print
@@ -350,27 +374,44 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
             <Loader className="w-5 h-5 animate-spin" />
           </div>
         ) : (
-          <div className="bg-white dark:bg-[#1C1C1C] rounded-2xl print:rounded-none border border-gray-200 dark:border-white/[0.1] print:border-0 overflow-hidden">
-            <div className="px-5 py-4 bg-gray-900 print:bg-gray-900 text-white">
-              <h2 className="text-lg font-semibold">{sheetTitle(region)}</h2>
-              <p className="text-sm text-gray-300 mt-0.5">
-                {model.dateLabel} · {model.hijriLabel}
-              </p>
+          <div className={`${PAPER} rounded-3xl print:rounded-none border border-black/[0.05] dark:border-white/[0.1] print:border-0 shadow-[0_1px_2px_rgba(60,40,10,0.05),0_12px_32px_-8px_rgba(60,40,10,0.18)] print:shadow-none overflow-hidden`}>
+            {/* Header band */}
+            <div className="relative overflow-hidden px-5 sm:px-6 py-5 print:py-3 bg-gradient-to-br from-gray-900 via-gray-900 to-[#12302A] print:bg-none print:bg-gray-900 text-white">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 print:hidden"
+                style={{
+                  backgroundImage: STAR_TILE,
+                  backgroundSize: '56px 56px',
+                  WebkitMaskImage: 'linear-gradient(to left, #000, transparent 75%)',
+                  maskImage: 'linear-gradient(to left, #000, transparent 75%)',
+                }}
+              />
+              <div className="relative flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300">Today</p>
+                  <h2 className="mt-1 text-xl sm:text-2xl print:text-xl font-bold tracking-tight">{sheetTitle(region)}</h2>
+                  <p className="mt-1 text-sm text-gray-300">
+                    {model.dateLabel} · {model.hijriLabel}
+                  </p>
+                </div>
+                <span className="text-lg font-bold tracking-tight text-amber-400 whitespace-nowrap">Dāimūn</span>
+              </div>
             </div>
 
             <div className="overflow-x-auto print:overflow-visible">
-              <table className="w-full text-xs sm:text-sm border-collapse">
+              <table className="w-full border-collapse">
                 <thead>
-                  <tr className="bg-gray-200 dark:bg-[#2C2C30] print:bg-gray-200 text-gray-700 dark:text-white/70 print:text-gray-700">
-                    <th className="sticky left-0 z-[1] bg-gray-200 dark:bg-[#2C2C30] print:bg-gray-200 px-3 sm:px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide min-w-[132px] sm:min-w-[190px]">
+                  <tr className="bg-[#EAE2D2] dark:bg-[#2C2C30] print:bg-[#EAE2D2] text-gray-700 dark:text-white/70 print:text-gray-700">
+                    <th className="sticky left-0 z-[1] bg-[#EAE2D2] dark:bg-[#2C2C30] print:bg-[#EAE2D2] px-3 sm:px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.1em] min-w-[132px] sm:min-w-[190px]">
                       Masjid
                     </th>
                     {PRAYER_COLUMNS.map((c) => (
-                      <th key={c.key} className="px-1.5 sm:px-2 py-2.5 text-center text-[11px] font-semibold uppercase tracking-wide whitespace-nowrap">
+                      <th key={c.key} className={`${GRID} px-1.5 sm:px-2 py-3 text-center text-[11px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap`}>
                         {c.label}
                       </th>
                     ))}
-                    <th className="px-1.5 sm:px-2 py-2.5 text-center text-[11px] font-semibold uppercase tracking-wide">Jumuah</th>
+                    <th className={`${GRID} px-1.5 sm:px-2 py-3 text-center text-[11px] font-semibold uppercase tracking-[0.1em]`}>Jumuah</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -383,21 +424,11 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
                   )}
                   {rows.map((r, i) => {
                     // Every other row is shaded. The pinned name cell needs its own solid colour to match.
-                    const shaded = i % 2 === 1;
+                    const tone = i % 2 === 1 ? BAND : PAPER;
                     const dist = distances.get(r.id);
                     return (
-                      <tr
-                        key={r.id}
-                        className={`border-t border-gray-200/80 dark:border-white/[0.06] print:border-gray-200 print:break-inside-avoid ${
-                          shaded ? 'bg-gray-100 dark:bg-[#252528] print:bg-gray-100' : 'bg-white dark:bg-[#1C1C1C] print:bg-white'
-                        }`}
-                      >
-                        <th
-                          scope="row"
-                          className={`sticky left-0 z-[1] px-3 sm:px-4 py-3 text-left font-semibold text-gray-900 dark:text-white ${
-                            shaded ? 'bg-gray-100 dark:bg-[#252528] print:bg-gray-100' : 'bg-white dark:bg-[#1C1C1C] print:bg-white'
-                          }`}
-                        >
+                      <tr key={r.id} className={`${tone} border-t border-[#E8DFCE] dark:border-white/[0.06] print:border-gray-200 print:break-inside-avoid`}>
+                        <th scope="row" className={`${tone} sticky left-0 z-[1] px-3 sm:px-4 py-3 text-left font-semibold text-[13px] sm:text-[15px] leading-snug text-gray-900 dark:text-white`}>
                           <div>{r.name}</div>
                           {(r.city || dist !== undefined) && (
                             <div className="mt-0.5 text-[11px] sm:text-xs font-normal text-gray-500 dark:text-white/45 print:text-gray-500">
@@ -414,16 +445,16 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
                         {r.times.map((t, j) => (
                           <td
                             key={j}
-                            className={`px-1.5 sm:px-2 py-3 text-center tabular-nums whitespace-nowrap ${
+                            className={`${GRID} px-1.5 sm:px-2 py-3 text-center tabular-nums whitespace-nowrap text-[13px] sm:text-[15px] font-semibold ${
                               t ? 'text-gray-900 dark:text-white' : 'text-gray-300 dark:text-white/20'
                             }`}
                           >
-                            {t ?? '—'}
+                            {t ? <Time t={t} /> : '—'}
                           </td>
                         ))}
-                        <td className="px-1.5 sm:px-2 py-3 text-center tabular-nums whitespace-nowrap text-gray-900 dark:text-white">
+                        <td className={`${GRID} px-1.5 sm:px-2 py-3 text-center tabular-nums whitespace-nowrap text-[13px] sm:text-[15px] font-semibold text-gray-900 dark:text-white`}>
                           {r.jumuah.length ? (
-                            r.jumuah.map((t, k) => <div key={k}>{t}</div>)
+                            r.jumuah.map((t, k) => <div key={k}><Time t={t} /></div>)
                           ) : (
                             <span className="text-gray-300 dark:text-white/20">—</span>
                           )}
@@ -435,7 +466,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
               </table>
             </div>
 
-            <div className="px-5 py-3 border-t border-gray-200 dark:border-white/[0.06] print:border-gray-200 text-xs text-gray-500 dark:text-white/40 print:text-gray-500">
+            <div className="px-5 py-3 print:py-2 border-t border-[#E8DFCE] dark:border-white/[0.06] print:border-gray-200 text-xs text-gray-500 dark:text-white/40 print:text-gray-500">
               <p>{SHEET_NOTE}</p>
               <p className="mt-1 font-medium text-emerald-700 dark:text-emerald-400 print:text-emerald-700">{sheetUrl(region)}</p>
             </div>
@@ -447,9 +478,11 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
         @media print {
           html, body, .min-h-screen { background: white !important; min-height: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .print\\:hidden { display: none !important; }
-          @page { size: portrait; margin: 0.5in; }
+          @page { size: portrait; margin: 0.4in; }
           table { font-size: 11px; }
-          th, td { padding-top: 5px !important; padding-bottom: 5px !important; }
+          th, td { padding-top: 2px !important; padding-bottom: 2px !important; }
+          tbody td { font-size: 12.5px !important; }
+          tbody th { font-size: 12.5px !important; line-height: 1.25 !important; }
           .sticky { position: static !important; }
         }
       `}</style>

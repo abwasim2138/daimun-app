@@ -257,34 +257,81 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
     ctx.textBaseline = 'middle';
     ctx.fillText(s, x, y);
   };
-  // Page + header band
+  // Paper tones shared with the on-screen sheet
+  const BAND = '#F6F1E7', HEADER_ROW = '#EAE2D2', RULE = '#E8DFCE';
+
+  // Time with a small, muted AM/PM so the numbers are what the eye lands on
+  const timeAt = (t: string, cx: number, cy: number) => {
+    const i = t.lastIndexOf(' ');
+    if (i < 0) return text(t, cx, cy, `600 17px ${FONT}`, '#111827', 'center');
+    const clock = t.slice(0, i), ampm = t.slice(i + 1);
+    ctx.font = `600 18px ${FONT}`;
+    const cw = ctx.measureText(clock).width;
+    ctx.font = `500 11px ${FONT}`;
+    const aw = ctx.measureText(ampm).width;
+    const left = cx - (cw + 3 + aw) / 2;
+    text(clock, left, cy, `600 18px ${FONT}`, '#111827', 'left');
+    text(ampm, left + cw + 3, cy + 1, `500 11px ${FONT}`, '#9CA3AF', 'left');
+  };
+
+  // Page + header band: deep gradient with a faint eight-pointed star pattern
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#111827';
+  const grad = ctx.createLinearGradient(0, 0, W, HEAD_H);
+  grad.addColorStop(0, '#111827');
+  grad.addColorStop(0.55, '#111827');
+  grad.addColorStop(1, '#12302A');
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, HEAD_H);
-  text(view.title, PAD, 42, `700 32px ${FONT}`, '#FFFFFF');
-  text(`${view.dateLabel}  ·  ${view.hijriLabel}`, PAD, 82, `400 17px ${FONT}`, '#D1D5DB');
-  text('Dāimūn', W - PAD, 42, `700 20px ${FONT}`, '#34D399', 'right');
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, HEAD_H);
+  ctx.clip();
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx < W + 56; gx += 56) {
+    for (let gy = 0; gy < HEAD_H + 56; gy += 56) {
+      const fade = Math.max(0, (gx - W * 0.25) / (W * 0.75)); // strongest on the right, gone by mid-width
+      if (fade <= 0) continue;
+      ctx.globalAlpha = 0.1 * fade;
+      ctx.strokeRect(gx + 15, gy + 15, 26, 26);
+      ctx.save();
+      ctx.translate(gx + 28, gy + 28);
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeRect(-13, -13, 26, 26);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(gx + 28, gy + 28, 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  text('TODAY', PAD, 30, `700 12px ${FONT}`, '#FCD34D');
+  text(view.title, PAD, 58, `700 32px ${FONT}`, '#FFFFFF');
+  text(`${view.dateLabel}  ·  ${view.hijriLabel}`, PAD, 94, `400 16px ${FONT}`, '#D1D5DB');
+  text('Dāimūn', W - PAD, 34, `700 22px ${FONT}`, '#FBBF24', 'right');
 
   // Column headings
   let y = HEAD_H;
-  ctx.fillStyle = '#E5E7EB';
+  ctx.fillStyle = HEADER_ROW;
   ctx.fillRect(0, y, W, COLHEAD_H);
   const colX = (i: number) => PAD + NAME_W + i * TIME_W + TIME_W / 2; // centre of prayer column i
   const jumuahX = PAD + NAME_W + 5 * TIME_W + JUMUAH_W / 2;
+  const divX = (i: number) => PAD + NAME_W + i * TIME_W; // left edge of prayer column i (6 = Jumuah)
   text('MASJID', PAD, y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151');
   PRAYER_COLUMNS.forEach((c, i) => text(c.label.toUpperCase(), colX(i), y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151', 'center'));
   text('JUMUAH', jumuahX, y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151', 'center');
   y += COLHEAD_H;
+  const bodyTop = y;
 
   // Rows — every other row is shaded so the eye can follow a line across
   view.rows.forEach((r, idx) => {
     const h = rowH(r);
     if (idx % 2 === 1) {
-      ctx.fillStyle = '#F3F4F6';
+      ctx.fillStyle = BAND;
       ctx.fillRect(0, y, W, h);
     }
-    ctx.fillStyle = '#E5E7EB';
+    ctx.fillStyle = RULE;
     ctx.fillRect(0, y + h - 1, W, 1);
 
     const mid = y + h / 2;
@@ -293,17 +340,19 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
     const top = mid - block / 2;
     lines.forEach((ln, i) => text(ln, PAD, top + NAME_LINE / 2 + i * NAME_LINE, NAME_FONT, '#111827'));
     if (r.city) text(r.city, PAD, top + lines.length * NAME_LINE + CITY_H / 2, `400 14px ${FONT}`, '#6B7280');
-    r.times.forEach((t, i) =>
-      text(t ?? '—', colX(i), mid, `500 17px ${FONT}`, t ? '#111827' : '#9CA3AF', 'center'),
-    );
+    r.times.forEach((t, i) => (t ? timeAt(t, colX(i), mid) : text('—', colX(i), mid, `500 17px ${FONT}`, '#9CA3AF', 'center')));
     if (r.jumuah.length === 0) {
       text('—', jumuahX, mid, `500 17px ${FONT}`, '#9CA3AF', 'center');
     } else {
-      const top = mid - ((r.jumuah.length - 1) * LINE_H) / 2;
-      r.jumuah.forEach((t, i) => text(t, jumuahX, top + i * LINE_H, `500 17px ${FONT}`, '#111827', 'center'));
+      const jt = mid - ((r.jumuah.length - 1) * LINE_H) / 2;
+      r.jumuah.forEach((t, i) => timeAt(t, jumuahX, jt + i * LINE_H));
     }
     y += h;
   });
+
+  // Fine column lines down the body, so it reads like a sheet
+  ctx.fillStyle = RULE;
+  for (let c = 0; c <= 5; c++) ctx.fillRect(divX(c), bodyTop, 1, y - bodyTop);
 
   // Footer
   text(SHEET_NOTE, PAD, y + 30, `400 14px ${FONT}`, '#6B7280');
