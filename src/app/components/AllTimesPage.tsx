@@ -5,7 +5,7 @@ import { API_URL } from '../utils/api';
 import { publicAnonKey } from '../utils/supabase/info';
 import type { Mosque } from '../App';
 import {
-  PRAYER_COLUMNS, REGIONS, SHEET_NOTE, buildAllTimes, distancesFrom, isRegionKey, regionLabel, regionOf,
+  PRAYER_COLUMNS, REGIONS, SHEET_NOTES, buildAllTimes, distancesFrom, isRegionKey, regionLabel, regionOf,
   renderAllTimesImage, rowsFor, sheetTitle, sheetUrl,
   type LatLng, type RegionKey, type SortKey,
 } from '../utils/allTimes';
@@ -467,7 +467,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
             </div>
 
             <div className="px-5 py-3 print:py-2 border-t border-[#E8DFCE] dark:border-white/[0.06] print:border-gray-200 text-xs text-gray-500 dark:text-white/40 print:text-gray-500">
-              <p>{SHEET_NOTE}</p>
+              {SHEET_NOTES.map((n) => <p key={n}>{n}</p>)}
               <p className="mt-1 font-medium text-emerald-700 dark:text-emerald-400 print:text-emerald-700">{sheetUrl(region)}</p>
             </div>
           </div>

@@ -187,7 +187,11 @@ export function rowsFor(model: AllTimesModel, region: RegionKey, sort: SortKey, 
 
 export const sheetTitle = (region: RegionKey) => `${regionLabel(region)} Iqama Times`;
 export const sheetUrl = (region: RegionKey) => (region === 'tampa' ? 'daimun.app/prayer-times' : `daimun.app/prayer-times?region=${region}`);
-export const SHEET_NOTE = "Today's iqama (congregation) times. They can change — please confirm with your masjid.";
+/** Footer notes, one per line. Jumuah is a khutbah start time, unlike the five daily iqama times. */
+export const SHEET_NOTES = [
+  "Today's iqama (congregation) times. They can change — please confirm with your masjid.",
+  'Jumuah times are when the khutbah (sermon) starts.',
+];
 
 /** What gets drawn to a picture: one region, in the order the person is looking at. */
 export interface AllTimesImageView {
@@ -211,7 +215,7 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
   const SCALE = 2; // retina-sharp when zoomed on a phone
   const W = 980, PAD = 32;
   const NAME_W = 286, TIME_W = 96, JUMUAH_W = 130; // 286 + 5·96 + 130 = 896 = W − 2·PAD
-  const HEAD_H = 118, COLHEAD_H = 46, ROW_MIN = 64, LINE_H = 22, FOOT_H = 84;
+  const HEAD_H = 118, COLHEAD_H = 46, ROW_MIN = 64, LINE_H = 22, FOOT_H = 108;
 
   const NAME_FONT = `600 18px ${FONT}`;
   const NAME_LINE = 22, CITY_H = 20;
@@ -355,8 +359,8 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
   for (let c = 0; c <= 5; c++) ctx.fillRect(divX(c), bodyTop, 1, y - bodyTop);
 
   // Footer
-  text(SHEET_NOTE, PAD, y + 30, `400 14px ${FONT}`, '#6B7280');
-  text(view.url, PAD, y + 58, `600 15px ${FONT}`, '#059669');
+  SHEET_NOTES.forEach((n, i) => text(n, PAD, y + 30 + i * 22, `400 14px ${FONT}`, '#6B7280'));
+  text(view.url, PAD, y + 30 + SHEET_NOTES.length * 22 + 6, `600 15px ${FONT}`, '#059669');
 
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create the image.'))), 'image/png'),
