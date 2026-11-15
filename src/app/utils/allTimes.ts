@@ -104,7 +104,32 @@ export interface AllTimesModel {
   rows: AllTimesRow[];
 }
 
+/**
+ * What a name sorts under. Most masjid names start with the same generic words
+ * ("Masjid", "Islamic Center of", the Arabic "Al-"), so sorting on the first
+ * letter would pile half the list under M, I and A. Like a library ignoring
+ * "The", skip those leading words and sort on the distinctive part:
+ * "Masjid Al-Haqq" → Haqq, "Islamic Center of Brandon" → Brandon.
+ */
+const LEADING_GENERIC = [
+  /^the\s+/i,
+  /^(?:masjid|masjed|mosque)\s+/i,
+  /^(?:islamic|muslim)\s+(?:community\s+)?(?:center|centre|society|association)\s+of\s+/i,
+  /^(?:al|an|ar|as|ash|at|ad|az)[-\s]+(?=\S)/i, // Arabic article; needs a hyphen/space so "Albir" and "Aisha" are untouched
+];
+
+export function nameSortKey(name: string): string {
+  let key = name.trim();
+  for (let i = 0; i < 4; i++) {
+    const next = LEADING_GENERIC.reduce((k, re) => k.replace(re, ''), key).trim();
+    if (!next || next === key) break; // never strip a name down to nothing
+    key = next;
+  }
+  return key.toLowerCase();
+}
+
 const byName = (a: AllTimesRow, b: AllTimesRow) =>
+  nameSortKey(a.name).localeCompare(nameSortKey(b.name), 'en', { sensitivity: 'base' }) ||
   a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
 
 export function buildAllTimes(mosques: Mosque[], date: Date): AllTimesModel {
