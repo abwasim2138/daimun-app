@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, Loader, LocateFixed, Printer, Share2 } from 'lucide-react';
+import { ArrowLeft, Download, Loader, LocateFixed, Printer, Share2 } from 'lucide-react';
 import { toast } from 'sonner@2.0.3';
 import { API_URL } from '../utils/api';
 import { publicAnonKey } from '../utils/supabase/info';
@@ -31,14 +31,13 @@ function regionFromUrl(): RegionKey | null {
 }
 
 /**
- * /prayer-times — every masjid's iqama times for a day in one table, to print
+ * /prayer-times — every masjid's iqama times for TODAY in one table, to print
  * or to save/share as a picture (for a phone's photos, WhatsApp, a fridge).
  * Split by region (Tampa Bay / Orlando), sortable by distance or A–Z.
  */
 export function AllTimesPage({ onBack }: AllTimesPageProps) {
   const [mosques, setMosques] = useState<Mosque[] | null>(null);
   const [error, setError] = useState(false);
-  const [dayOffset, setDayOffset] = useState(0);
   const [busy, setBusy] = useState<null | 'save' | 'share'>(null);
   const [canShareFiles, setCanShareFiles] = useState(false);
 
@@ -54,7 +53,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
   const sortChosen = useRef(false);
 
   useEffect(() => {
-    document.title = 'Tampa Bay & Orlando Iqama Times — All Masjids | Daimun';
+    document.title = "Today's Iqama Times — Tampa Bay & Orlando Masjids | Daimun";
     // Share-sheet with a picture is a phone feature; only offer it where it works.
     try {
       const probe = new File([''], 'x.png', { type: 'image/png' });
@@ -99,29 +98,48 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
     if (!sortChosen.current) setSort('distance');
   }, [loc]);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`${API_URL}/mosques`, {
-          headers: { apikey: publicAnonKey, Authorization: `Bearer ${publicAnonKey}` },
-        });
-        if (!res.ok) throw new Error(String(res.status));
-        const data = await res.json();
-        if (!cancelled) setMosques(data.mosques || []);
-      } catch {
-        if (!cancelled) setError(true);
-      }
-    })();
-    return () => { cancelled = true; };
+  // The sheet is always today's, and always current: it moves to the new day at midnight and
+  // reloads the times when someone comes back to a page that has been sitting open — so a
+  // picture saved from here never carries yesterday's date or out-of-date times.
+  const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  const [date, setDate] = useState(startOfToday);
+  const lastLoaded = useRef(0);
+
+  const loadMosques = useCallback(async (isRefresh = false) => {
+    try {
+      const res = await fetch(`${API_URL}/mosques`, {
+        headers: { apikey: publicAnonKey, Authorization: `Bearer ${publicAnonKey}` },
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      lastLoaded.current = Date.now();
+      setMosques(data.mosques || []);
+      setError(false);
+    } catch {
+      // A failed refresh keeps showing the last good times rather than an error.
+      if (!isRefresh) setError(true);
+    }
   }, []);
 
-  const date = useMemo(() => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    d.setDate(d.getDate() + dayOffset);
-    return d;
-  }, [dayOffset]);
+  useEffect(() => { loadMosques(); }, [loadMosques]);
+
+  useEffect(() => {
+    const STALE_MS = 10 * 60 * 1000;
+    const check = () => {
+      const now = startOfToday();
+      setDate((prev) => (isoDay(prev) === isoDay(now) ? prev : now));
+      if (document.visibilityState === 'visible' && Date.now() - lastLoaded.current > STALE_MS) loadMosques(true);
+    };
+    const timer = setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [loadMosques]);
+
+  // A new day brings new times (scheduled changes taking effect), so reload them too.
+  const firstDay = useRef(isoDay(date));
+  useEffect(() => {
+    if (isoDay(date) !== firstDay.current) { firstDay.current = isoDay(date); loadMosques(true); }
+  }, [date, loadMosques]);
 
   const model = useMemo(() => (mosques ? buildAllTimes(mosques, date) : null), [mosques, date]);
   const distances = useMemo(() => (model ? distancesFrom(model.rows, loc) : new Map<string, number>()), [model, loc]);
@@ -131,7 +149,6 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
     [model],
   );
 
-  const isToday = dayOffset === 0;
   const filename = `daimun-iqama-times-${region}-${isoDay(date)}.png`;
 
   const chooseRegion = (key: RegionKey) => {
@@ -228,8 +245,8 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
               <ArrowLeft className="w-5 h-5 text-gray-700 dark:text-white/80" />
             </button>
             <div className="flex-1 min-w-0">
-              <h1 className="text-gray-900 dark:text-white truncate">All Masjids</h1>
-              <p className="text-xs text-gray-500 dark:text-white/40 truncate">Iqama times in one table</p>
+              <h1 className="text-gray-900 dark:text-white truncate">Today's Iqama Times</h1>
+              <p className="text-xs text-gray-500 dark:text-white/40 truncate">Every masjid, one list — current times</p>
             </div>
           </div>
 
@@ -266,37 +283,20 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
       {/* Controls — screen only */}
       <div className="print:hidden max-w-4xl mx-auto px-4 pt-4 pb-3 space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Sort masjids">
+            <span className="text-xs text-gray-500 dark:text-white/40 mr-0.5">Sort</span>
             <button
-              onClick={() => setDayOffset((o) => o - 1)}
-              aria-label="Previous day"
-              className="p-2 hover:bg-gray-100 dark:hover:bg-white/[0.08] rounded-lg transition-colors active:scale-95"
+              onClick={() => chooseSort('distance')}
+              aria-pressed={sort === 'distance' && !!loc}
+              disabled={locStatus === 'asking'}
+              className={chip(sort === 'distance' && !!loc)}
             >
-              <ChevronLeft className="w-4 h-4 text-gray-600 dark:text-white/60" />
+              {locStatus === 'asking' ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <LocateFixed className="w-3.5 h-3.5" />}
+              Nearest
             </button>
-            <div className="text-center min-w-[170px]">
-              <div className="text-sm font-medium text-gray-900 dark:text-white">
-                {isToday ? 'Today' : date.toLocaleDateString('en-US', { weekday: 'long' })}
-              </div>
-              <div className="text-xs text-gray-500 dark:text-white/40">
-                {date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
-              </div>
-            </div>
-            <button
-              onClick={() => setDayOffset((o) => o + 1)}
-              aria-label="Next day"
-              className="p-2 hover:bg-gray-100 dark:hover:bg-white/[0.08] rounded-lg transition-colors active:scale-95"
-            >
-              <ChevronRight className="w-4 h-4 text-gray-600 dark:text-white/60" />
+            <button onClick={() => chooseSort('name')} aria-pressed={sort === 'name' || !loc} className={chip(sort === 'name' || !loc)}>
+              A–Z
             </button>
-            {!isToday && (
-              <button
-                onClick={() => setDayOffset(0)}
-                className="ml-1 px-2.5 py-1 text-xs rounded-lg text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-              >
-                Today
-              </button>
-            )}
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
@@ -327,23 +327,6 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
               Print
             </button>
           </div>
-        </div>
-
-        {/* Sort */}
-        <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Sort masjids">
-          <span className="text-xs text-gray-500 dark:text-white/40 mr-0.5">Sort</span>
-          <button
-            onClick={() => chooseSort('distance')}
-            aria-pressed={sort === 'distance' && !!loc}
-            disabled={locStatus === 'asking'}
-            className={chip(sort === 'distance' && !!loc)}
-          >
-            {locStatus === 'asking' ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <LocateFixed className="w-3.5 h-3.5" />}
-            Nearest
-          </button>
-          <button onClick={() => chooseSort('name')} aria-pressed={sort === 'name' || !loc} className={chip(sort === 'name' || !loc)}>
-            A–Z
-          </button>
         </div>
         {locStatus === 'denied' && (
           <p className="text-xs text-amber-700 dark:text-amber-400">

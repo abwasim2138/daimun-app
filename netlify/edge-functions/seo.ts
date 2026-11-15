@@ -59,9 +59,9 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
       "Sponsor a Tampa Bay masjid's electricity or water bill and share in every deed it makes possible — the light on the path to Fajr, the wudū before every salah.",
   },
   "/prayer-times": {
-    title: "Tampa Bay & Orlando Iqama Times — All Masjids in One Table | Daimun",
+    title: "Today's Iqama Times — Tampa Bay & Orlando Masjids | Daimun",
     description:
-      "Iqama times for every Tampa Bay and Orlando masjid in one table — Fajr, Dhuhr, Asr, Maghrib, Isha and Jumuah. Print it or save it as an image for your phone.",
+      "Today's iqama times for every Tampa Bay and Orlando masjid in one list — Fajr, Dhuhr, Asr, Maghrib, Isha and Jumuah. Print it or save it to your phone.",
   },
   "/whats-new": {
     title: "What's New — Daimun",

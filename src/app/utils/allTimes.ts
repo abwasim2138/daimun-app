@@ -162,7 +162,7 @@ export function rowsFor(model: AllTimesModel, region: RegionKey, sort: SortKey, 
 
 export const sheetTitle = (region: RegionKey) => `${regionLabel(region)} Iqama Times`;
 export const sheetUrl = (region: RegionKey) => (region === 'tampa' ? 'daimun.app/prayer-times' : `daimun.app/prayer-times?region=${region}`);
-export const SHEET_NOTE = 'Iqama (congregation) times. Times can change — please confirm with your masjid.';
+export const SHEET_NOTE = "Today's iqama (congregation) times. They can change — please confirm with your masjid.";
 
 /** What gets drawn to a picture: one region, in the order the person is looking at. */
 export interface AllTimesImageView {
