@@ -1065,8 +1065,24 @@ app.post('/auth/signup', async (c) => {
   try {
     const body = await c.req.json();
     const { email, password, name } = body;
-    if (!email || !password || !name) return c.json({ error: 'Email, password, and name are required' }, 400);
-    if (password.length < 6) return c.json({ error: 'Password must be at least 6 characters' }, 400);
+    if (!email || !name) return c.json({ error: 'Email and name are required' }, 400);
+
+    // Accounts are not open to the public. An unrestricted admin may create any
+    // account (dashboard "Create Account"). Anyone else may only finish setting
+    // up an email an admin has already approved (it has an admin-scope record),
+    // and then the password is set by whoever owns that inbox, through the reset
+    // link, never chosen here, so nobody can claim someone else's approved email.
+    let byAdmin = false;
+    await requireAuth(c, async () => { byAdmin = (await getAdminScope(c.get('user'))) === null; });
+    if (!byAdmin) {
+      const approved = await kv.get(`admin-scope:${String(email).toLowerCase().trim()}`);
+      if (!approved) {
+        return c.json({ error: "This email hasn't been approved for an account yet. Request access first, or ask an admin." }, 403);
+      }
+    } else if (!password || password.length < 6) {
+      return c.json({ error: 'Password must be at least 6 characters' }, 400);
+    }
+    const initialPassword = byAdmin ? password : crypto.randomUUID() + crypto.randomUUID();
 
     const response = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/admin/users`, {
       method: 'POST',
@@ -1075,14 +1091,27 @@ app.post('/auth/signup', async (c) => {
         'apikey': Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ email, password, email_confirm: true, user_metadata: { name } }),
+      body: JSON.stringify({ email, password: initialPassword, email_confirm: true, user_metadata: { name } }),
     });
     if (!response.ok) {
       const error = await response.json();
       return c.json({ error: error.msg || 'Failed to create account' }, response.status);
     }
     const user = await response.json();
-    console.log('Admin user created:', user.email);
+    console.log('Admin user created:', user.email, byAdmin ? '(by admin)' : '(approved self-setup)');
+
+    // Self-setup: email them the link that lets them choose their password.
+    let resetSent = false;
+    if (!byAdmin) {
+      try {
+        const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/recover`, {
+          method: 'POST',
+          headers: { 'apikey': Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, redirect_to: 'https://daimun.app' }),
+        });
+        resetSent = r.ok;
+      } catch (e) { console.error('Reset email failed (non-fatal):', e); }
+    }
 
     // Send welcome email via Resend (best-effort)
     const resendApiKey = Deno.env.get('RESEND_API_KEY');
@@ -1101,7 +1130,7 @@ app.post('/auth/signup', async (c) => {
       } catch (e) { console.error('Email send failed (non-fatal):', e); }
     }
 
-    return c.json({ success: true, message: 'Account created successfully.', user: { email: user.email, name } });
+    return c.json({ success: true, message: 'Account created successfully.', resetSent, user: { email: user.email, name } });
   } catch (error) {
     console.error('Error creating admin account:', error);
     return c.json({ error: 'Failed to create account', details: String(error) }, 500);

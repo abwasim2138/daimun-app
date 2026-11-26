@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { ArrowLeft, UserPlus, Loader, CheckCircle, Eye, EyeOff, Shield } from 'lucide-react';
+import { ArrowLeft, UserPlus, Loader, CheckCircle, Shield } from 'lucide-react';
 import { motion } from 'motion/react';
 import { API_URL } from '../utils/api';
 import { publicAnonKey } from '../utils/supabase/info';
@@ -32,29 +32,16 @@ export function JoinPage({ onBack, onSwitchToLogin }: JoinPageProps) {
 
   const [name, setName] = useState(params.get('name') || '');
   const [email, setEmail] = useState(params.get('email') || '');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [emailSent, setEmailSent] = useState(true);
 
-  const passwordsMatch = password === confirmPassword;
-  const passwordLongEnough = password.length >= 6;
-  const canSubmit = name.trim() && email.trim() && passwordLongEnough && passwordsMatch && !isLoading;
+  const canSubmit = name.trim() && email.trim() && !isLoading;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-
-    if (!passwordsMatch) {
-      setError('Passwords do not match.');
-      return;
-    }
-    if (!passwordLongEnough) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
 
     setIsLoading(true);
 
@@ -69,7 +56,6 @@ export function JoinPage({ onBack, onSwitchToLogin }: JoinPageProps) {
         body: JSON.stringify({
           name: name.trim(),
           email: email.trim(),
-          password,
         }),
       });
 
@@ -79,6 +65,7 @@ export function JoinPage({ onBack, onSwitchToLogin }: JoinPageProps) {
         throw new Error(data.error || 'Failed to create account.');
       }
 
+      setEmailSent(data.resetSent !== false);
       setSuccess(true);
     } catch (err: any) {
       setError(err.message || 'Something went wrong. Please try again.');
@@ -115,10 +102,12 @@ export function JoinPage({ onBack, onSwitchToLogin }: JoinPageProps) {
             </div>
             <h2 className="text-gray-900 dark:text-white mb-3">Account Created</h2>
             <p className="text-gray-600 dark:text-white/60 mb-2 max-w-sm mx-auto">
-              As-salamu alaykum! Your contributor account is ready. You can now log in and start keeping iqama times accurate for the community.
+              As-salamu alaykum! Your contributor account is ready. {emailSent
+                ? "We've emailed a link to set your password. Check your spam folder if you don't see it."
+                : "We couldn't send your password email just now. Use \"Forgot password\" on the login page to get the link."}
             </p>
             <p className="text-sm text-gray-400 dark:text-white/30 mb-8">
-              Use <span className="text-gray-700 dark:text-white/70">{email}</span> to sign in.
+              Once it's set, sign in with <span className="text-gray-700 dark:text-white/70">{email}</span>.
             </p>
             <button
               onClick={onSwitchToLogin}
@@ -161,7 +150,7 @@ export function JoinPage({ onBack, onSwitchToLogin }: JoinPageProps) {
             </div>
             <h1 className="text-gray-900 dark:text-white mb-2">Welcome to Daimun</h1>
             <p className="text-gray-500 dark:text-white/50 max-w-sm mx-auto">
-              Your access request has been approved. Set a password below to activate your contributor account.
+              Your access request has been approved. Confirm your details below and we'll email you a link to set your password.
             </p>
           </div>
 
@@ -211,64 +200,6 @@ export function JoinPage({ onBack, onSwitchToLogin }: JoinPageProps) {
               <p className="text-xs text-gray-400 dark:text-white/30 mt-1.5">
                 Use the same email you submitted your access request with.
               </p>
-            </div>
-
-            {/* Password */}
-            <div>
-              <label className="block text-sm text-gray-700 dark:text-white/70 mb-2">
-                Create a password
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-4 py-2.5 pr-11 border border-gray-300 dark:border-white/[0.15] bg-white dark:bg-[#1C1C1C] text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-white/30 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all"
-                  placeholder="At least 6 characters"
-                  autoComplete="new-password"
-                  disabled={isLoading}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-white/30 hover:text-gray-600 dark:hover:text-white/60 transition-colors"
-                  tabIndex={-1}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-              {password.length > 0 && !passwordLongEnough && (
-                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1.5">
-                  At least 6 characters needed
-                </p>
-              )}
-            </div>
-
-            {/* Confirm password */}
-            <div>
-              <label className="block text-sm text-gray-700 dark:text-white/70 mb-2">
-                Confirm password
-              </label>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className={`w-full px-4 py-2.5 border bg-white dark:bg-[#1C1C1C] text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-white/30 rounded-xl focus:outline-none focus:ring-2 transition-all ${
-                  confirmPassword.length > 0 && !passwordsMatch
-                    ? 'border-red-300 dark:border-red-800/50 focus:ring-red-500/50'
-                    : 'border-gray-300 dark:border-white/[0.15] focus:ring-emerald-500/50'
-                }`}
-                placeholder="Re-enter your password"
-                autoComplete="new-password"
-                disabled={isLoading}
-              />
-              {confirmPassword.length > 0 && !passwordsMatch && (
-                <p className="text-xs text-red-500 dark:text-red-400 mt-1.5">
-                  Passwords don't match
-                </p>
-              )}
             </div>
 
             {/* Submit */}

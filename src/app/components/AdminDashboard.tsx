@@ -1139,6 +1139,7 @@ export function AdminDashboard({
       const res = await fetch(`${API_URL}/auth/signup`, {
         method: 'POST',
         headers: {
+          'Authorization': `Bearer ${accessToken}`,
           'apikey': publicAnonKey,
           'Content-Type': 'application/json',
         },
