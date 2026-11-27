@@ -1,4 +1,4 @@
-import { Navigation, Clock, MapPin, AlertCircle } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import { Mosque } from '../App';
 import { calculateIqamaTimes, getNextPrayer } from '../utils/iqamaCalculator';
 import { timeToMinutes, getCurrentMinutes } from '../utils/prayerTimes';
@@ -20,6 +20,20 @@ interface MosqueWithNextPrayer {
   minutesUntil: number;
   distance: number | null;
 }
+
+/**
+ * Per-prayer colours, deep enough for white text: dawn for Fajr, midday gold for Dhuhr,
+ * green for Jumuah, late-afternoon amber for Asr, sunset for Maghrib, night for Isha.
+ * The same families the header uses for each prayer window.
+ */
+const UPCOMING_THEMES: Record<string, { bg: string }> = {
+  Fajr: { bg: 'from-indigo-600 via-violet-500 to-rose-400 dark:from-indigo-700 dark:via-violet-600 dark:to-rose-500' },
+  Dhuhr: { bg: 'from-amber-500 via-orange-500 to-yellow-500 dark:from-amber-600 dark:via-orange-600 dark:to-yellow-600' },
+  Jumuah: { bg: 'from-emerald-600 via-teal-500 to-emerald-500 dark:from-emerald-700 dark:via-teal-600 dark:to-emerald-600' },
+  Asr: { bg: 'from-orange-500 via-amber-600 to-orange-600 dark:from-orange-600 dark:via-amber-700 dark:to-orange-700' },
+  Maghrib: { bg: 'from-orange-500 via-rose-500 to-purple-600 dark:from-orange-600 dark:via-rose-600 dark:to-purple-700' },
+  Isha: { bg: 'from-indigo-700 via-blue-800 to-violet-800 dark:from-indigo-800 dark:via-blue-900 dark:to-violet-900' },
+};
 
 export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, onMosqueClick }: UpcomingPrayerCardProps) {
   const UPCOMING_THRESHOLD_MINUTES = 20; // Show if prayer is within 20 minutes
@@ -124,52 +138,57 @@ export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, o
          isPracticallyReachable(m)
   );
   
+  const prayerLabel = primarySuggestion.nextPrayer.isKhutbah ? 'Jumuah' : primarySuggestion.nextPrayer.name;
+  const theme = UPCOMING_THEMES[prayerLabel] ?? UPCOMING_THEMES.Dhuhr;
+  const [clock, meridiem] = (() => {
+    const m = primarySuggestion.nextPrayer.iqamaTime.match(/^(.*?)\s*(AM|PM)$/i);
+    return m ? [m[1], m[2].toUpperCase()] : [primarySuggestion.nextPrayer.iqamaTime, ''];
+  })();
+  const soon = primarySuggestion.minutesUntil <= 5;
+  const progress = Math.min(100, Math.max(4, ((UPCOMING_THRESHOLD_MINUTES - primarySuggestion.minutesUntil) / UPCOMING_THRESHOLD_MINUTES) * 100));
+
   return (
     <div className="mb-6 space-y-3">
-      {/* Primary Prayer Card */}
-      <div 
+      {/* Primary Prayer Card: coloured by the prayer, gently animated, three lines to read */}
+      <button
+        type="button"
         onClick={() => onMosqueClick(primarySuggestion.mosque)}
-        className="rounded-2xl p-5 shadow-lg border cursor-pointer transition-all hover:scale-[1.02] bg-gradient-to-br from-emerald-500 to-teal-600 dark:from-emerald-600 dark:to-teal-700 border-emerald-400/20 dark:border-emerald-500/20"
+        className={`upcoming-drift relative w-full overflow-hidden rounded-2xl p-5 text-left text-white shadow-lg ring-1 ring-white/10 cursor-pointer transition-transform active:scale-[0.99] hover:scale-[1.01] bg-gradient-to-br ${theme.bg}`}
+        aria-label={`${prayerLabel} at ${primarySuggestion.mosque.name}, ${primarySuggestion.nextPrayer.iqamaTime}, in ${primarySuggestion.minutesUntil} minutes`}
       >
-        <div className="flex items-start justify-between gap-3 mb-3">
-          <div className="flex-1 min-w-0">
-            <div className="text-xs uppercase tracking-wider text-white/70 dark:text-white/60 mb-1 font-semibold flex items-center gap-2">
-              <Clock className="w-3.5 h-3.5" />
-              Upcoming Salah
-            </div>
-            <h3 className="text-2xl font-bold text-white mb-1">
-              {primarySuggestion.nextPrayer.name}
-              {primarySuggestion.nextPrayer.isKhutbah && ' (Khutbah)'}
-            </h3>
-            <div className="text-white/90 text-sm">
-              in {primarySuggestion.minutesUntil} minute{primarySuggestion.minutesUntil !== 1 ? 's' : ''} • {primarySuggestion.nextPrayer.iqamaTime}
-            </div>
-          </div>
-          <div className="text-right flex-shrink-0">
-            <div className="text-3xl font-bold text-white">
-              {primarySuggestion.minutesUntil}
-            </div>
-            <div className="text-xs text-white/70">min</div>
+        {/* soft light sweeping across now and then */}
+        <span aria-hidden="true" className="upcoming-sheen pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+
+        <div className="relative flex items-center justify-between gap-3">
+          <span className="text-[11px] uppercase tracking-[0.14em] font-semibold text-white/75">Upcoming salah</span>
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold ${soon ? 'bg-white text-gray-900' : 'bg-white/20 text-white'}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${soon ? 'bg-rose-500 motion-safe:animate-pulse' : 'bg-white/90'}`} />
+            {primarySuggestion.minutesUntil <= 1 ? 'Now' : `in ${primarySuggestion.minutesUntil} min`}
+          </span>
+        </div>
+
+        <div className="relative mt-2 flex items-end justify-between gap-3">
+          <h3 className="text-[30px] leading-none font-bold tracking-tight">{prayerLabel}</h3>
+          <div className="text-right leading-none">
+            <span className="text-[30px] font-bold tracking-tight tabular-nums">{clock}</span>
+            {meridiem && <span className="ml-1 text-[14px] font-semibold text-white/80">{meridiem}</span>}
           </div>
         </div>
-        
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-white/90 text-sm">
-            <MapPin className="w-4 h-4 flex-shrink-0" />
-            <span className="font-medium truncate">{primarySuggestion.mosque.name}</span>
-          </div>
-          
+
+        <div className="relative mt-3 flex items-center gap-1.5 text-[14px] text-white/90 min-w-0">
+          <MapPin className="w-4 h-4 flex-shrink-0 opacity-80" />
+          <span className="font-medium truncate">{primarySuggestion.mosque.name}</span>
           {userLocation && primarySuggestion.distance !== null && (
-            <div className="flex items-center gap-2 text-white/90 text-sm">
-              <Navigation className="w-4 h-4 flex-shrink-0" />
-              <span>
-                {primarySuggestion.distance.toFixed(1)} mi away
-              </span>
-            </div>
+            <span className="flex-shrink-0 text-white/70">· {primarySuggestion.distance.toFixed(1)} mi</span>
           )}
         </div>
-      </div>
-      
+
+        {/* fills up as iqama approaches (the card appears 20 minutes before) */}
+        <div className="relative mt-4 h-1 rounded-full bg-white/20 overflow-hidden" aria-hidden="true">
+          <div className="h-full rounded-full bg-white/90 transition-[width] duration-1000 ease-out" style={{ width: `${progress}%` }} />
+        </div>
+      </button>
+
       {/* Alternative Suggestion */}
       {laterAlternative && (
         <div 
