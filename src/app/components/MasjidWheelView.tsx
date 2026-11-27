@@ -23,6 +23,77 @@ const PAD = ((VISIBLE - 1) / 2) * ROW_H;
 
 type PrayerKey = 'next' | 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
 
+/**
+ * Per-prayer accents. The gradients are the same ones the header title uses for
+ * each prayer window (usePrayerTheme), so the wheel reads as part of the brand.
+ */
+interface Accent {
+  text: string; // gradient text (use with bg-gradient-to-r bg-clip-text text-transparent)
+  band: string; // centre band tint
+  bar: string; // accent bar on the band's left edge
+  chip: string; // selected chip
+}
+const ACCENTS: Record<string, Accent> = {
+  Fajr: {
+    text: 'from-blue-500 via-purple-400 to-rose-400 dark:from-blue-400 dark:via-purple-300 dark:to-rose-300',
+    band: 'bg-gradient-to-r from-blue-500/[0.12] to-rose-400/[0.10] dark:from-blue-400/[0.16] dark:to-rose-300/[0.10]',
+    bar: 'bg-gradient-to-b from-blue-500 to-rose-400',
+    chip: 'bg-gradient-to-r from-blue-500 to-purple-500 text-white',
+  },
+  Dhuhr: {
+    text: 'from-amber-600 via-yellow-600 to-orange-500 dark:from-amber-400 dark:via-yellow-400 dark:to-orange-300',
+    band: 'bg-gradient-to-r from-amber-500/[0.14] to-orange-400/[0.08] dark:from-amber-400/[0.16] dark:to-orange-300/[0.08]',
+    bar: 'bg-gradient-to-b from-amber-500 to-orange-500',
+    chip: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white',
+  },
+  Jumuah: {
+    text: 'from-emerald-600 to-teal-500 dark:from-emerald-400 dark:to-teal-300',
+    band: 'bg-gradient-to-r from-emerald-500/[0.14] to-teal-500/[0.08] dark:from-emerald-400/[0.16] dark:to-teal-300/[0.08]',
+    bar: 'bg-gradient-to-b from-emerald-500 to-teal-600',
+    chip: 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white',
+  },
+  Asr: {
+    text: 'from-amber-600 via-orange-500 to-yellow-600 dark:from-amber-400 dark:via-orange-400 dark:to-yellow-300',
+    band: 'bg-gradient-to-r from-orange-500/[0.14] to-yellow-500/[0.08] dark:from-orange-400/[0.16] dark:to-yellow-300/[0.08]',
+    bar: 'bg-gradient-to-b from-orange-500 to-amber-500',
+    chip: 'bg-gradient-to-r from-orange-500 to-amber-500 text-white',
+  },
+  Maghrib: {
+    text: 'from-orange-500 via-rose-500 to-purple-500 dark:from-orange-400 dark:via-rose-400 dark:to-purple-400',
+    band: 'bg-gradient-to-r from-rose-500/[0.14] to-purple-500/[0.08] dark:from-rose-400/[0.16] dark:to-purple-400/[0.08]',
+    bar: 'bg-gradient-to-b from-orange-500 via-rose-500 to-purple-500',
+    chip: 'bg-gradient-to-r from-rose-500 to-purple-500 text-white',
+  },
+  Isha: {
+    text: 'from-indigo-500 via-blue-500 to-violet-500 dark:from-indigo-300 dark:via-blue-300 dark:to-violet-300',
+    band: 'bg-gradient-to-r from-indigo-500/[0.14] to-violet-500/[0.08] dark:from-indigo-400/[0.18] dark:to-violet-400/[0.08]',
+    bar: 'bg-gradient-to-b from-indigo-500 to-violet-500',
+    chip: 'bg-gradient-to-r from-indigo-500 to-violet-500 text-white',
+  },
+};
+const NEUTRAL: Accent = {
+  text: 'from-gray-700 to-gray-500 dark:from-white/80 dark:to-white/60',
+  band: 'bg-gray-100 dark:bg-white/[0.06]',
+  bar: 'bg-gray-300 dark:bg-white/20',
+  chip: 'bg-gray-900 text-white dark:bg-white dark:text-black',
+};
+const accentFor = (label: string) => ACCENTS[label] ?? NEUTRAL;
+
+/** Countdown colour: the closer the iqama, the warmer */
+function countdownClass(mins: number | null, hasTime: boolean): string {
+  if (!hasTime || mins === null || mins < 0) return 'text-gray-400 dark:text-white/35';
+  if (mins <= 15) return 'text-rose-600 dark:text-rose-400 font-semibold';
+  if (mins <= 60) return 'text-amber-600 dark:text-amber-400 font-medium';
+  return 'text-emerald-700 dark:text-emerald-400/90';
+}
+
+/** "6:10 AM" → ["6:10", "AM"] */
+function splitTime(time: string | null): [string, string] {
+  if (!time) return ['—', ''];
+  const m = time.match(/^(.*?)\s*(AM|PM)$/i);
+  return m ? [m[1], m[2].toUpperCase()] : [time, ''];
+}
+
 interface Row {
   mosque: Mosque;
   distance: number | null;
@@ -254,21 +325,35 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
   ];
 
   // Text that fades as a whole when it differs (labels, countdowns)
-  const fadePair = (a: string, b: string, className: string) =>
-    a === b ? (
-      <div className={className}>{a || ' '}</div>
+  const fadePair = (a: React.ReactNode, b: React.ReactNode, same: boolean, className: string) =>
+    same ? (
+      <div className={className}>{a}</div>
     ) : (
       <div className={`grid ${className}`}>
-        <span style={{ gridArea: '1 / 1', opacity: 1 - t }}>{a || ' '}</span>
-        <span style={{ gridArea: '1 / 1', opacity: t }}>{b || ' '}</span>
+        <span style={{ gridArea: '1 / 1', opacity: 1 - t }}>{a}</span>
+        <span style={{ gridArea: '1 / 1', opacity: t }}>{b}</span>
       </div>
     );
 
-  const timeA = r0.time ?? '—';
-  const timeB = r1.time ?? '—';
+  const a0 = accentFor(r0.label);
+  const a1 = accentFor(r1.label);
+  const [digitsA, merA] = splitTime(r0.time);
+  const [digitsB, merB] = splitTime(r1.time);
   const passed0 = r0.minutesUntil !== null && r0.minutesUntil < 0;
   const passed1 = r1.minutesUntil !== null && r1.minutesUntil < 0;
   const timeOpacity = 1 - 0.55 * ((passed0 ? 1 - t : 0) + (passed1 ? t : 0));
+  const countdown = (r: Row) => (
+    <span className={countdownClass(r.minutesUntil, !!r.time)}>{r.time ? formatCountdown(r.minutesUntil) : 'Not offered'}</span>
+  );
+  const prayerName = (r: Row, a: Accent) => (
+    <span className="inline-flex items-baseline justify-end gap-1.5">
+      <span className={`text-[22px] leading-tight font-bold tracking-tight bg-gradient-to-r ${a.text} bg-clip-text text-transparent`}>
+        {r.label}
+      </span>
+      <span className="text-[10px] uppercase tracking-widest text-gray-400 dark:text-white/40 font-medium">{r.caption}</span>
+    </span>
+  );
+  const chipAccent = prayer === 'next' ? NEUTRAL : accentFor(prayer === 'dhuhr' && isFriday ? 'Jumuah' : prayer.charAt(0).toUpperCase() + prayer.slice(1));
 
   return (
     <div className="bg-white dark:bg-[#1C1C1E] rounded-2xl border border-gray-200/50 dark:border-white/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3),0_8px_24px_rgba(0,0,0,0.2)] overflow-hidden">
@@ -280,9 +365,9 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
             role="tab"
             aria-selected={prayer === c.key}
             onClick={() => setPrayer(c.key)}
-            className={`flex-shrink-0 px-3 py-1.5 rounded-full text-[13px] transition-colors active:scale-95 ${
+            className={`flex-shrink-0 px-3 py-1.5 rounded-full text-[13px] font-medium transition-colors active:scale-95 ${
               prayer === c.key
-                ? 'bg-gray-900 text-white dark:bg-white dark:text-black'
+                ? `${chipAccent.chip} shadow-sm`
                 : 'bg-gray-100 text-gray-600 dark:bg-white/[0.08] dark:text-white/60'
             }`}
           >
@@ -292,12 +377,18 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
       </div>
 
       <div className="relative flex" style={{ height: ROW_H * VISIBLE }}>
-        {/* Centre band, across both halves, ties the name to its time */}
-        <div
-          className="absolute inset-x-2 rounded-xl bg-gray-100 dark:bg-white/[0.06] pointer-events-none"
-          style={{ top: PAD, height: ROW_H }}
-          aria-hidden="true"
-        />
+        {/* Centre band, across both halves, tinted with the prayer's colour.
+            Two layers so the tint crossfades with the scroll like the values do. */}
+        {[{ a: a0, o: 1 - t }, { a: a1, o: t }].map(({ a, o }, k) => (
+          <div
+            key={k}
+            className={`absolute inset-x-2 rounded-xl overflow-hidden pointer-events-none ${a.band}`}
+            style={{ top: PAD, height: ROW_H, opacity: o }}
+            aria-hidden="true"
+          >
+            <div className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-full ${a.bar}`} />
+          </div>
+        ))}
 
         {/* Left: the drum */}
         <div
@@ -320,10 +411,11 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
           {rows.map((r, i) => {
             const d = i - pos;
             const ad = Math.min(Math.abs(d), 3);
+            const centred = Math.max(0, 1 - Math.abs(d)); // 1 on the band, 0 one row away
             const opacity = Math.max(0.2, 1 - ad * 0.32);
             const transform = reducedMotion
               ? undefined
-              : `rotateX(${Math.max(-60, Math.min(60, -d * 20))}deg) scale(${1 - ad * 0.07})`;
+              : `rotateX(${Math.max(-60, Math.min(60, -d * 20))}deg) scale(${1 - ad * 0.07 + centred * 0.04})`;
             const isFav = favorites.has(r.mosque.id);
             return (
               <div
@@ -338,7 +430,9 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
               >
                 <div className="flex items-center gap-1.5 min-w-0">
                   {isFav && <Star className="w-3 h-3 flex-shrink-0 fill-yellow-400 text-yellow-400" strokeWidth={2} />}
-                  <span className="text-[15px] font-semibold tracking-tight text-gray-900 dark:text-white truncate">
+                  <span
+                    className={`text-[15px] tracking-tight truncate ${i === activeIndex ? 'font-bold text-gray-900 dark:text-white' : 'font-semibold text-gray-700 dark:text-white/80'}`}
+                  >
                     {r.mosque.name}
                   </span>
                 </div>
@@ -351,31 +445,37 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
         </div>
 
         {/* Right: fixed panel; values follow the scroll position */}
-        <div className="relative w-[44%] flex-shrink-0 pr-4 pointer-events-none" aria-live="polite">
-          {/* Prayer + caption sit just above the band */}
+        <div className="relative w-[46%] flex-shrink-0 pr-4 pointer-events-none" aria-live="polite">
+          {/* Prayer name (in its colour) just above the band */}
           <div className="absolute right-4 left-0 text-right" style={{ bottom: PAD + ROW_H + 2 }}>
             {fadePair(
-              `${r0.label} · ${r0.caption}`,
-              `${r1.label} · ${r1.caption}`,
-              'text-[11px] uppercase tracking-widest text-gray-500 dark:text-white/50 font-medium'
+              prayerName(r0, a0),
+              prayerName(r1, a1),
+              r0.label === r1.label && r0.caption === r1.caption,
+              'justify-items-end'
             )}
           </div>
-          {/* The time sits on the band */}
+          {/* The time sits on the band: big digits, small AM/PM */}
           <div
-            className="absolute right-4 left-0 flex items-center justify-end"
-            style={{ top: PAD, height: ROW_H, opacity: timeOpacity }}
+            className="absolute right-4 left-0 flex items-baseline justify-end gap-1"
+            style={{ top: PAD, height: ROW_H, paddingTop: 7, opacity: timeOpacity }}
           >
-            <span className="text-[30px] leading-none font-bold tracking-tight text-gray-900 dark:text-white tabular-nums">
-              <RollingText a={timeA} b={timeB} t={t} motion={!reducedMotion} />
+            <span className="text-[34px] leading-none font-bold tracking-tight text-gray-900 dark:text-white tabular-nums">
+              <RollingText a={digitsA} b={digitsB} t={t} motion={!reducedMotion} />
+            </span>
+            <span className="text-[14px] font-semibold text-gray-500 dark:text-white/60">
+              <RollingText a={merA} b={merB} t={t} motion={!reducedMotion} />
             </span>
             <span className="sr-only">{active?.time ?? 'Not offered'}</span>
           </div>
-          {/* Countdown just below the band */}
+          {/* Countdown just below the band, coloured by urgency */}
           <div className="absolute right-4 left-0 text-right" style={{ top: PAD + ROW_H + 4 }}>
             {fadePair(
-              r0.time ? formatCountdown(r0.minutesUntil) : 'Not offered',
-              r1.time ? formatCountdown(r1.minutesUntil) : 'Not offered',
-              'text-[12px] text-gray-500 dark:text-white/45'
+              countdown(r0),
+              countdown(r1),
+              countdownClass(r0.minutesUntil, !!r0.time) === countdownClass(r1.minutesUntil, !!r1.time) &&
+                (r0.time ? formatCountdown(r0.minutesUntil) : '') === (r1.time ? formatCountdown(r1.minutesUntil) : ''),
+              'text-[12px] justify-items-end'
             )}
           </div>
         </div>
