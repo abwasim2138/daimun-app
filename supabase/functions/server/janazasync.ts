@@ -44,8 +44,15 @@ export function easternToUtc(date: string, hhmm: string): Date | null {
 }
 
 /**
- * Any janaza time → UTC ISO with a "Z", which is what the iOS and Android apps
- * parse. A time with no timezone (what the web admin form sends) means Tampa
+ * "2026-11-27T20:55:00Z": UTC, whole seconds, no milliseconds. The iOS home
+ * screen reads janaza times with a plain ISO8601DateFormatter, which rejects
+ * "…:00.000Z" and silently drops the janaza.
+ */
+export const isoSeconds = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+/**
+ * Any janaza time → UTC ISO with a "Z" and no milliseconds, which is what the
+ * iOS and Android apps parse. A time with no timezone (what the web admin form sends) means Tampa
  * time. Returns null if it isn't a time at all.
  */
 export function toUtcIso(dateTime: unknown): string | null {
@@ -53,7 +60,7 @@ export function toUtcIso(dateTime: unknown): string | null {
   const s = dateTime.trim();
   const local = s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}:\d{2}(?::\d{2})?)$/);
   const d = local ? easternToUtc(local[1], local[2]) : /\d{4}-\d{2}-\d{2}T/.test(s) ? new Date(s) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
+  return d && !Number.isNaN(d.getTime()) ? isoSeconds(d) : null;
 }
 
 /** Is it inside one of the daily checks (12:00, 5:10 and 10:00 pm Tampa time, with a little slack for the scheduler)? */
@@ -193,7 +200,7 @@ export function parseAnnouncement(item: FeedItem, mosqueId: string): Announcemen
   return {
     key: `${mosqueId}:${day}:${slug(name)}`,
     name,
-    at: at.toISOString(),
+    at: isoSeconds(at),
     prayer: r.prayer.replace(/^jum+u?['’]?a+h?$/i, 'Jumuah'),
     clock: `${h12}:${String(min).padStart(2, '0')} ${t[3] === 'p' ? 'PM' : 'AM'}`,
     burial: burialFrom(item.body),

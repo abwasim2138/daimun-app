@@ -594,7 +594,9 @@ app.get('/janazas', async (c) => {
         deletePromises.push(kv.del(`janaza:${janaza.id}`));
         console.log(`[JANAZA] Auto-deleted expired janaza ${janaza.id} (was ${janaza.dateTime})`);
       } else {
-        active.push(janaza);
+        // Always serve UTC with whole seconds ("…T20:55:00Z"): the iOS home screen can't read
+        // milliseconds or a missing timezone, and would quietly hide the janaza.
+        active.push(janaza.dateTime ? { ...janaza, dateTime: toUtcIso(janaza.dateTime) ?? janaza.dateTime } : janaza);
       }
     }
 
