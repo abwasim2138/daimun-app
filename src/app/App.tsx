@@ -2034,6 +2034,11 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                   </div>
                 ) : (
               <>
+                {/* Info cards: stacked on mobile/tablet (space-y-4, as before); on lg+ they
+                    sit side by side in their own 2/3-column grid, full-row above the masjid
+                    cards. Empty wrappers (cards that render null) are hidden so they don't
+                    leave blank grid cells; the mini hero is already mobile-only. */}
+                <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-4 lg:items-stretch lg:max-w-none! lg:[&>:empty]:hidden lg:[&>*>*]:mb-0! lg:[&>*>*]:h-full">
                 {/* Eid Card / Ramadan Countdown / Mode — FIRST for Eid visibility before Jummah */}
                 {!searchQuery && (
                   <div className={!hasAnimatedRef.current ? 'animate-card-enter' : undefined} style={!hasAnimatedRef.current ? { animationDelay: '40ms' } : undefined}>
@@ -2095,7 +2100,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
                 {/* Mini hero — mobile/tablet only; desktop gets the full hero above the header */}
                 {!searchQuery && (
-                  <div className={!hasAnimatedRef.current ? 'animate-card-enter' : undefined} style={!hasAnimatedRef.current ? { animationDelay: '160ms' } : undefined}>
+                  <div className={`lg:hidden ${!hasAnimatedRef.current ? 'animate-card-enter' : ''}`} style={!hasAnimatedRef.current ? { animationDelay: '160ms' } : undefined}>
                     <MobileMiniHero mosqueCount={mosques.length} />
                   </div>
                 )}
@@ -2154,6 +2159,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                     <TahajjudCard data={tahajjudCardData} />
                   </div>
                 )}
+
+                </div>
 
                 {displayedMosques.map((mosque, index) => {
                   const distance = userLocation
