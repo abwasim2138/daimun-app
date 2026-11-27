@@ -1211,38 +1211,6 @@ export function AdminDashboard({
 
 
 
-        {/* Quick tools: square tiles */}
-        <motion.div {...stagger(0.16)}>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <button
-              onClick={onAddJanaza}
-              className="aspect-square flex flex-col items-start justify-between p-4 rounded-2xl bg-white dark:bg-[#1C1C1C] border border-gray-200 dark:border-white/[0.1] text-left hover:border-purple-300 dark:hover:border-purple-500/40 active:scale-[0.98] transition"
-            >
-              <span className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-500/10"><Megaphone className="w-5 h-5 text-purple-600 dark:text-purple-400" /></span>
-              <span>
-                <span className="block text-[15px] font-semibold text-gray-900 dark:text-white">Announce janaza</span>
-                <span className="block mt-0.5 text-[12px] leading-snug text-gray-500 dark:text-white/45">Let the community know</span>
-              </span>
-            </button>
-            <button
-              onClick={() => setShowAnalytics((v) => !v)}
-              aria-expanded={showAnalytics}
-              className={`aspect-square flex flex-col items-start justify-between p-4 rounded-2xl border text-left active:scale-[0.98] transition ${showAnalytics ? 'bg-blue-50 dark:bg-blue-500/10 border-blue-300 dark:border-blue-500/40' : 'bg-white dark:bg-[#1C1C1C] border-gray-200 dark:border-white/[0.1] hover:border-blue-300 dark:hover:border-blue-500/40'}`}
-            >
-              <span className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-500/10"><BarChart3 className="w-5 h-5 text-blue-600 dark:text-blue-400" /></span>
-              <span>
-                <span className="block text-[15px] font-semibold text-gray-900 dark:text-white">Analytics</span>
-                <span className="block mt-0.5 text-[12px] leading-snug text-gray-500 dark:text-white/45">{showAnalytics ? 'Tap to close' : 'Visitors & top pages'}</span>
-              </span>
-            </button>
-          </div>
-          {showAnalytics && (
-            <div className="mt-3">
-              <AnalyticsSection accessToken={accessToken} defaultExpanded hideHeader />
-            </div>
-          )}
-        </motion.div>
-
         {/* Masjid List */}
         <motion.div {...stagger(0.15)}>
           <div className="flex items-center justify-between px-1 mb-3">
@@ -1320,6 +1288,38 @@ export function AdminDashboard({
               });
             })()}
           </div>
+        </motion.div>
+
+        {/* Quick tools: square tiles */}
+        <motion.div {...stagger(0.16)}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <button
+              onClick={onAddJanaza}
+              className="aspect-square flex flex-col items-start justify-between p-4 rounded-2xl bg-white dark:bg-[#1C1C1C] border border-gray-200 dark:border-white/[0.1] text-left hover:border-purple-300 dark:hover:border-purple-500/40 active:scale-[0.98] transition"
+            >
+              <span className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-500/10"><Megaphone className="w-5 h-5 text-purple-600 dark:text-purple-400" /></span>
+              <span>
+                <span className="block text-[15px] font-semibold text-gray-900 dark:text-white">Announce janaza</span>
+                <span className="block mt-0.5 text-[12px] leading-snug text-gray-500 dark:text-white/45">Let the community know</span>
+              </span>
+            </button>
+            <button
+              onClick={() => setShowAnalytics((v) => !v)}
+              aria-expanded={showAnalytics}
+              className={`aspect-square flex flex-col items-start justify-between p-4 rounded-2xl border text-left active:scale-[0.98] transition ${showAnalytics ? 'bg-blue-50 dark:bg-blue-500/10 border-blue-300 dark:border-blue-500/40' : 'bg-white dark:bg-[#1C1C1C] border-gray-200 dark:border-white/[0.1] hover:border-blue-300 dark:hover:border-blue-500/40'}`}
+            >
+              <span className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-500/10"><BarChart3 className="w-5 h-5 text-blue-600 dark:text-blue-400" /></span>
+              <span>
+                <span className="block text-[15px] font-semibold text-gray-900 dark:text-white">Analytics</span>
+                <span className="block mt-0.5 text-[12px] leading-snug text-gray-500 dark:text-white/45">{showAnalytics ? 'Tap to close' : 'Visitors & top pages'}</span>
+              </span>
+            </button>
+          </div>
+          {showAnalytics && (
+            <div className="mt-3">
+              <AnalyticsSection accessToken={accessToken} defaultExpanded hideHeader />
+            </div>
+          )}
         </motion.div>
 
         {/* Cross-Masjid Comparison — color-coded by deviation from median */}
