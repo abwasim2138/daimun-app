@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, startTransition, Suspense } from 'react';
-import { MapPin, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Megaphone, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Table2, Rows3, Disc3 } from 'lucide-react';
+import { MapPin, MoreHorizontal, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Megaphone, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Table2, Rows3, Disc3 } from 'lucide-react';
 import { projectId, publicAnonKey } from './utils/supabase/info';
 import { API_URL, SITE_URL } from './utils/api';
 import { navigate, parseRoute } from './utils/router';
@@ -480,6 +480,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     try { localStorage.setItem('daimun-list-view', v); } catch { /* private mode */ }
   };
   const isWheel = listView === 'wheel';
+  const [showMoreLinks, setShowMoreLinks] = useState(false);
   // The hero introduces Daimun: shown on the first two visits only (see heroVisits.ts)
   const [showHero] = useState(shouldShowHero);
 
@@ -2414,147 +2415,73 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
             </div>
           )}
 
-          {/* Utility links */}
-          <div className="flex items-center justify-center gap-3 flex-wrap">
-            <a
-              href="/prayer-times"
-              onClick={(e) => { e.preventDefault(); navigate('/prayer-times'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Table2 className="w-3.5 h-3.5" />
-              <span>All Times</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/qibla"
-              onClick={(e) => { e.preventDefault(); navigate('/qibla'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Compass className="w-3.5 h-3.5" />
-              <span>Qibla</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/dnd-tips"
-              onClick={(e) => { e.preventDefault(); navigate('/dnd-tips'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <BellOff className="w-3.5 h-3.5" />
-              <span>Auto-Silence</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/chrome-tips"
-              onClick={(e) => { e.preventDefault(); navigate('/chrome-tips'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>Browser Tips</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/etiquette"
-              onClick={(e) => { e.preventDefault(); navigate('/etiquette'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Heart className="w-3.5 h-3.5" />
-              <span>Etiquette</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/blog"
-              onClick={(e) => { e.preventDefault(); navigate('/blog'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Newspaper className="w-3.5 h-3.5" />
-              <span>Blog</span>
-            </a>
+          {/* Main links: square buttons. Everything else lives under "More". */}
+          <div className="grid grid-cols-5 gap-2 max-w-md mx-auto w-full">
+            {([
+              { label: 'All Times', icon: Table2, href: '/prayer-times' },
+              { label: 'Qibla', icon: Compass, href: '/qibla' },
+              { label: 'Blog', icon: BookOpen, href: '/blog' },
+              { label: 'Report Bug', icon: TriangleAlert, onClick: () => setShowBugReportModal(true) },
+              { label: 'More', icon: MoreHorizontal, onClick: () => setShowMoreLinks((v) => !v), expanded: showMoreLinks },
+            ] as { label: string; icon: React.ElementType; href?: string; onClick?: () => void; expanded?: boolean }[]).map(({ label, icon: Icon, href, onClick, expanded }) => {
+              const cls = `aspect-square flex flex-col items-center justify-center gap-1.5 rounded-2xl border text-[11px] leading-tight text-center transition-colors active:scale-[0.97] ${
+                expanded
+                  ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 border-transparent'
+                  : 'bg-white/70 dark:bg-white/[0.05] border-gray-200/70 dark:border-white/[0.08] text-gray-600 dark:text-white/60 hover:bg-white dark:hover:bg-white/[0.09] hover:text-gray-900 dark:hover:text-white'
+              }`;
+              const inner = (<><Icon className="w-5 h-5" /><span>{label}</span></>);
+              return href ? (
+                <a key={label} href={href} onClick={(e) => { e.preventDefault(); navigate(href); window.scrollTo(0, 0); }} className={cls}>{inner}</a>
+              ) : (
+                <button key={label} onClick={onClick} aria-expanded={expanded} className={cls}>{inner}</button>
+              );
+            })}
           </div>
 
-          {/* Ramadan Guides row */}
-          <div className="flex items-center justify-center gap-3 flex-wrap">
-            <a
-              href="/zakat-al-fitr"
-              onClick={(e) => { e.preventDefault(); navigate('/zakat-al-fitr'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <HandHeart className="w-3.5 h-3.5" />
-              <span>Zakat al-Fitr</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/itikaf-guide"
-              onClick={(e) => { e.preventDefault(); navigate('/itikaf-guide'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Moon className="w-3.5 h-3.5" />
-              <span>I&#39;tikaf</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/eid-guide"
-              onClick={(e) => { e.preventDefault(); navigate('/eid-guide'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <PartyPopper className="w-3.5 h-3.5" />
-              <span>Eid Guide</span>
-            </a>
-          </div>
-
-          {/* Third row: Volunteer + Give + What's New + Report Bug */}
-          <div className="flex items-center justify-center gap-3 flex-wrap">
-            <a
-              href="/volunteers"
-              onClick={(e) => { e.preventDefault(); navigate('/volunteers'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-rose-500 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 hover:text-rose-600 dark:hover:text-rose-300 transition-colors"
-            >
-              <Heart className="w-3.5 h-3.5" />
-              <span>Volunteer</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/charity"
-              onClick={(e) => { e.preventDefault(); navigate('/charity'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
-            >
-              <HandHeart className="w-3.5 h-3.5" />
-              <span>Give</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/whats-new"
-              onClick={(e) => { e.preventDefault(); navigate('/whats-new'); window.scrollTo(0, 0); }}
-              className="relative flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Newspaper className="w-3.5 h-3.5" />
-              <span>What's New</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="/roadmap"
-              onClick={(e) => { e.preventDefault(); navigate('/roadmap'); window.scrollTo(0, 0); }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Map className="w-3.5 h-3.5" />
-              <span>Roadmap</span>
-            </a>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <button
-              onClick={() => setShowBugReportModal(true)}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <TriangleAlert className="w-3.5 h-3.5" />
-              <span>Report Bug</span>
-            </button>
-            <div className="w-px h-4 bg-gray-200 dark:bg-white/10" />
-            <a
-              href="mailto:admin@TampaRamadan.com"
-              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] hover:text-gray-700 dark:hover:text-white/70 transition-colors"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              <span>Contact</span>
-            </a>
-          </div>
+          {/* "More": the rest of the site, grouped */}
+          {showMoreLinks && (
+            <div className="max-w-md mx-auto w-full rounded-2xl bg-white/70 dark:bg-white/[0.05] border border-gray-200/70 dark:border-white/[0.08] p-4 grid grid-cols-2 gap-x-4 gap-y-4">
+              {([
+                { group: 'Guides', links: [
+                  { label: 'Masjid Etiquette', href: '/etiquette', icon: Heart },
+                  { label: 'Eid Guide', href: '/eid-guide', icon: PartyPopper },
+                  { label: 'Zakat al-Fitr', href: '/zakat-al-fitr', icon: HandHeart },
+                  { label: 'I\u2019tikaf', href: '/itikaf-guide', icon: Moon },
+                ] },
+                { group: 'Community', links: [
+                  { label: 'Volunteer', href: '/volunteers', icon: Heart },
+                  { label: 'Give', href: '/charity', icon: HandHeart },
+                ] },
+                { group: 'Phone tips', links: [
+                  { label: 'Auto-Silence', href: '/dnd-tips', icon: BellOff },
+                  { label: 'Browser Tips', href: '/chrome-tips', icon: Globe },
+                ] },
+                { group: 'Daimun', links: [
+                  { label: 'What\u2019s New', href: '/whats-new', icon: Newspaper },
+                  { label: 'Roadmap', href: '/roadmap', icon: Map },
+                  { label: 'Contact', href: 'mailto:admin@TampaRamadan.com', icon: Mail },
+                ] },
+              ] as { group: string; links: { label: string; href: string; icon: React.ElementType }[] }[]).map(({ group, links }) => (
+                <div key={group}>
+                  <div className="text-[11px] uppercase tracking-wider font-semibold text-gray-400 dark:text-white/35 mb-1.5">{group}</div>
+                  <ul className="space-y-0.5">
+                    {links.map(({ label, href, icon: Icon }) => (
+                      <li key={label}>
+                        <a
+                          href={href}
+                          onClick={href.startsWith('/') ? (e) => { e.preventDefault(); navigate(href); window.scrollTo(0, 0); } : undefined}
+                          className="flex items-center gap-2 py-1.5 text-[13px] text-gray-600 dark:text-white/65 hover:text-gray-900 dark:hover:text-white"
+                        >
+                          <Icon className="w-3.5 h-3.5 flex-shrink-0 opacity-70" />
+                          {label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Dark Mode Toggle — Apple HIG segmented control */}
           <div className="flex items-center justify-center pt-2">
