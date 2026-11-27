@@ -15,6 +15,7 @@ import { Toaster } from './components/ui/sonner';
 import { MosqueCard } from './components/MosqueCard';
 import { GetAppPanel } from './components/GetAppPanel';
 import { MobileMiniHero } from './components/MobileMiniHero';
+import { shouldShowHero } from './utils/heroVisits';
 import { APP_ICON_DATA_URL as appIcon } from './components/appIconData';
 import { MosqueDetailModal } from './components/MosqueDetailModal';
 import { SearchBar } from './components/SearchBar';
@@ -467,6 +468,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     try { localStorage.setItem('daimun-list-view', v); } catch { /* private mode */ }
   };
   const isWheel = listView === 'wheel';
+  // The hero introduces Daimun: shown on the first two visits only (see heroVisits.ts)
+  const [showHero] = useState(shouldShowHero);
 
   const [locationCardDismissed, setLocationCardDismissed] = useState(() => {
     return localStorage.getItem('daimun-location-card-dismissed') === 'true';
@@ -1964,9 +1967,11 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         )}
       </div>
 
-      <Suspense fallback={null}>
-        <DesktopHero mosqueCount={mosques.length} />
-      </Suspense>
+      {showHero && (
+        <Suspense fallback={null}>
+          <DesktopHero mosqueCount={mosques.length} />
+        </Suspense>
+      )}
 
       {/* Mosques List */}
       {/* On lg+ this becomes a 2/3-column grid for the masjid cards. Every other child
@@ -2136,7 +2141,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 )}
 
                 {/* Mini hero — mobile/tablet only; desktop gets the full hero above the header */}
-                {!searchQuery && (
+                {!searchQuery && showHero && (
                   <div className={`lg:hidden ${!hasAnimatedRef.current ? 'animate-card-enter' : ''}`} style={!hasAnimatedRef.current ? { animationDelay: '160ms' } : undefined}>
                     <MobileMiniHero mosqueCount={mosques.length} />
                   </div>
