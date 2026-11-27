@@ -42,7 +42,7 @@ export const BLOG_POSTS: BlogPost[] = [
     title: 'Where to Pray When There’s No Masjid Nearby in Tampa Bay & Orlando',
     seoTitle: 'Where to Pray Without a Masjid — Tampa & Orlando',
     description:
-      'Rest areas, parks, airport chapels, libraries and more: practical places to pray salah around Tampa Bay and Orlando when no masjid is close, and places to avoid.',
+      'Rest areas, parks, airport and hospital chapels, libraries and more: practical places to pray salah around Tampa Bay and Orlando when no masjid is close.',
     published: '2026-11-27',
     readMinutes: 4,
     intro: [
@@ -100,17 +100,18 @@ export const BLOG_POSTS: BlogPost[] = [
           {
             list: [
               'Orlando International Airport (MCO): an interfaith chapel just past the security checkpoint for Gates 1–59, and a reflection room by the entrance to Gates 70–99. Both are open to anyone with a boarding pass.',
-              'Tampa International Airport (TPA) has a non-denominational chapel. Ask at an information desk for the way there.',
-              'Most hospitals have a chapel for patients, families and visitors. The front desk can point you to it.',
+              'Tampa International Airport (TPA): a chapel in the Main Terminal, right next to the Airside F shuttle.',
+              'Tampa General Hospital: a chapel open to all faiths on the first floor, near the West Pavilion visitor elevators. It even holds Friday (Jumu’ah) prayers there at 1:30 PM.',
+              'Most other hospitals have a chapel for patients, families and visitors too. The front desk can point you to it.',
             ],
           },
         ],
       },
       {
-        heading: 'Theme parks: ask Guest Relations',
+        heading: 'Theme parks: ask Guest Services',
         blocks: [
-          { p: 'Walt Disney World and Universal Orlando don’t have dedicated prayer rooms. Guest Relations or Guest Services at the front of each park can suggest a quiet spot nearby.' },
-          { note: 'Universal’s Quiet Rooms are sensory-friendly spaces for guests who need a low-stimulation break. They aren’t prayer rooms, so ask Guest Services before using one.' },
+          { p: 'Orlando’s big theme parks don’t have dedicated prayer rooms. Guest Services (sometimes called Guest Relations) near each park’s entrance can suggest a quiet spot nearby.' },
+          { note: 'Some parks have sensory-friendly quiet rooms for guests who need a low-stimulation break. They aren’t prayer rooms, so ask Guest Services before using one.' },
         ],
       },
       {
@@ -133,9 +134,9 @@ export const BLOG_POSTS: BlogPost[] = [
         ],
       },
       {
-        heading: 'Or find the closest masjid',
+        heading: 'If there are masjids near you',
         blocks: [
-          { p: 'In Tampa Bay or Orlando, a masjid may be closer than you think. [Daimun](/) lists masjids across both areas, sorted by distance from you, with today’s iqama times, so you can see whether you’ll make the jama’ah. [Today’s times for every masjid](/prayer-times) are also on one page.' },
+          { p: 'Praying at a masjid, in jama’ah, is always the better choice when one is within reach, and in Tampa Bay or Orlando one may be closer than you think. [Daimun](/) lists masjids across both areas, sorted by distance from you, with today’s iqama times, so you can see whether you’ll make the jama’ah. [Today’s times for every masjid](/prayer-times) are also on one page.' },
         ],
       },
     ],
@@ -143,7 +144,7 @@ export const BLOG_POSTS: BlogPost[] = [
       { label: 'Sahih al-Bukhari 335 (sunnah.com)', url: 'https://sunnah.com/bukhari:335' },
       { label: 'Orlando International Airport: While You’re Waiting', url: 'https://www.flymco.com/frequently-asked-questions/while-youre-waiting/' },
       { label: 'FDOT: Florida’s Turnpike service plazas', url: 'https://fdot.gov/maintenance/rest-area-app/service-plazas-turnpike' },
-      { label: 'Universal Orlando: Accessibility information', url: 'https://www.universalorlando.com/web/en/us/plan-your-visit/accessibility-information/index.html' },
+      { label: 'Tampa General Hospital: Spiritual Health and Education', url: 'https://www.tgh.org/patients-visitors/department-of-spiritual-health-and-education' },
     ],
   },
 ];
