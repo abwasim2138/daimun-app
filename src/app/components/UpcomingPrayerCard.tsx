@@ -25,6 +25,9 @@ export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, o
   const UPCOMING_THRESHOLD_MINUTES = 20; // Show if prayer is within 20 minutes
   const MINUTES_PER_MILE = 3; // Conservative estimate: assume 20 mph average (3 min/mile)
   const BUFFER_MINUTES = 2; // Add 2 minute buffer for parking/walking
+  // Never suggest a masjid across the region (Tampa ↔ Orlando is ~80 mi): if nothing
+  // nearby has an iqama coming up, show nothing rather than a masjid you can't reach.
+  const MAX_DISTANCE_MILES = 25;
   
   // Calculate next prayer for each mosque
   const mosquesWithPrayers: MosqueWithNextPrayer[] = mosques.map(mosque => {
@@ -35,7 +38,7 @@ export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, o
       new Date(),
       mosque.calculationMethod || 'NorthAmerica',
       mosque.asrMethod || 'Standard',
-      mosque.announcements  // Pass announcements to get effective times
+      mosque.scheduledTimeChanges // same effective times as the rest of the app
     );
     
     const nextPrayer = getNextPrayer(calculatedTimes, mosque.offeredPrayers);
@@ -63,7 +66,9 @@ export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, o
   
   // Filter to only upcoming prayers (within threshold)
   const upcomingPrayers = mosquesWithPrayers.filter(
-    m => m.minutesUntil <= UPCOMING_THRESHOLD_MINUTES && m.minutesUntil > 0
+    m => m.minutesUntil <= UPCOMING_THRESHOLD_MINUTES && m.minutesUntil > 0 &&
+      // With a location, only masajid within reach of it
+      (!userLocation || (m.distance !== null && m.distance <= MAX_DISTANCE_MILES))
   );
   
   // If no upcoming prayers, don't show the card
