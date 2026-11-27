@@ -217,48 +217,110 @@ export const janazaIdFor = (key: string) => `janaza-auto-${key.replace(/[^a-z0-9
 
 // ── Deciding what to do ──────────────────────────────────────────────────
 
+/** What the sync remembers per notice: which janaza it became, and the time the sync last wrote to it. */
+export interface SeenEntry {
+  key: string;
+  janazaId: string;
+  /** UTC ISO the sync last wrote. If the janaza's time differs, an admin changed it: hands off. */
+  dateTime?: string;
+}
+
 export interface JanazaPlan {
   create: { id: string; key: string; mosqueId: string; dateTime: string; notes: string; link: string }[];
-  /** Still on the list, but the email now gives a different time. */
+  /** Still on the list, untouched by admins, and a later email gives a different time or day. */
   update: { id: string; dateTime: string; notes: string }[];
+  /** Seen rows to write: new notices, follow-ups linked to an earlier janaza, or a new last-written time. */
+  remember: SeenEntry[];
   skipped: string[];
   considered: number;
 }
 
+const sameInstant = (a?: string, b?: string) => !!a && !!b && new Date(a).getTime() === new Date(b).getTime();
+
+/** Small edit distance, for "Nasima Talukdar" vs "Nasimah Talukdar" */
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const similarName = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 6 && editDistance(a, b) <= 2);
+const daysApart = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
+
+/**
+ * The janaza an announcement belongs to: the same notice, or a follow-up for the same
+ * person at the same masjid within 3 days (a corrected day, or a slightly different spelling).
+ */
+function findSeen(key: string, seen: Map<string, SeenEntry>): SeenEntry | undefined {
+  const exact = seen.get(key);
+  if (exact) return exact;
+  const [mosque, day, name] = key.split(':');
+  for (const e of seen.values()) {
+    const [m2, d2, n2] = e.key.split(':');
+    if (m2 === mosque && daysApart(day, d2) <= 3 && similarName(name, n2)) return e;
+  }
+  return undefined;
+}
+
 /**
  * @param existing  janaza records by id, as they are now
- * @param seen      keys already handled before (even if the janaza is gone since)
+ * @param seen      notices handled before (even if the janaza is gone since), by key
  */
 export function planJanazas(
   items: FeedItem[],
   mosqueId: string,
   now: Date,
   existing: Record<string, { dateTime?: string } | undefined>,
-  seen: Set<string>,
+  seen: Map<string, SeenEntry>,
 ): JanazaPlan {
-  const plan: JanazaPlan = { create: [], update: [], skipped: [], considered: 0 };
-  const done = new Set<string>();
+  const plan: JanazaPlan = { create: [], update: [], remember: [], skipped: [], considered: 0 };
+  const remember = new Map<string, SeenEntry>();
+  const known = new Map(seen); // grows as this run creates janazas, so later items can link to them
+  const doneKeys = new Set<string>();
+  const doneIds = new Set<string>(); // one decision per janaza per run: the newest email (first in the feed) wins
 
   for (const item of items) {
     if (!/jana[zd]a/i.test(item.title)) continue; // the rest of the mailing list (halaqas, food pantry…)
     plan.considered++;
     const a = parseAnnouncement(item, mosqueId);
     if (!a) { plan.skipped.push(`couldn't read: "${item.title.slice(0, 90)}"`); continue; }
-    if (done.has(a.key)) continue; // the same notice sent again — newest copy (first in the feed) wins
-    done.add(a.key);
+    if (doneKeys.has(a.key)) continue; // the same notice sent again
+    doneKeys.add(a.key);
 
     const when = new Date(a.at).getTime();
     if (when < now.getTime()) continue; // already over
     if (when > now.getTime() + 7 * 86_400_000) { plan.skipped.push(`too far ahead: ${a.name} (${a.at.slice(0, 10)})`); continue; }
 
-    const id = janazaIdFor(a.key);
-    const record = existing[id];
     const notes = noteFor(a);
-    if (!seen.has(a.key)) {
+    const match = findSeen(a.key, known);
+    if (!match) {
+      const id = janazaIdFor(a.key);
+      if (doneIds.has(id)) continue;
+      doneIds.add(id);
       plan.create.push({ id, key: a.key, mosqueId, dateTime: a.at, notes, link: a.link });
-    } else if (record && record.dateTime && new Date(record.dateTime).getTime() !== when) {
-      plan.update.push({ id, dateTime: a.at, notes }); // time changed in a later email
-    } // else: already posted — or posted and then deleted by an admin, which stays deleted
+      const entry = { key: a.key, janazaId: id, dateTime: a.at };
+      remember.set(a.key, entry);
+      known.set(a.key, entry);
+      continue;
+    }
+
+    if (doneIds.has(match.janazaId)) continue; // a newer email already decided this janaza
+    doneIds.add(match.janazaId);
+    // Link this notice to the janaza it belongs to, so it is never created as a second one
+    if (match.key !== a.key) remember.set(a.key, { key: a.key, janazaId: match.janazaId, dateTime: match.dateTime });
+
+    const record = existing[match.janazaId];
+    if (!record) continue; // posted before and deleted by an admin: stays deleted
+    // Only follow the email while the janaza still shows what the sync last wrote; otherwise an
+    // admin has corrected it (or this is an old row with no memory of it) and their version stands.
+    if (!sameInstant(record.dateTime, match.dateTime)) continue;
+    if (!sameInstant(record.dateTime, a.at)) {
+      plan.update.push({ id: match.janazaId, dateTime: a.at, notes });
+      for (const k of new Set([match.key, a.key])) remember.set(k, { key: k, janazaId: match.janazaId, dateTime: a.at });
+    }
   }
+  plan.remember = [...remember.values()];
   return plan;
 }

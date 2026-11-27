@@ -66,6 +66,11 @@ export function parseRoute(): Route {
   return parsePathname(pathname, params);
 }
 
+/** decodeURIComponent that never throws (a mangled shared link would otherwise crash the app) */
+function safeDecode(s: string): string {
+  try { return decodeURIComponent(s); } catch { return s; }
+}
+
 function parsePathname(pathname: string, _params: URLSearchParams): Route {
   // Normalise: strip trailing slash (but keep '/' as-is)
   const p = pathname === '/' ? '/' : pathname.replace(/\/$/, '');
@@ -74,7 +79,7 @@ function parsePathname(pathname: string, _params: URLSearchParams): Route {
   if (p.startsWith('/tv/'))        return { type: 'tv', id: p.slice(4) };  if (p.startsWith('/edit/'))      return { type: 'edit', id: p.slice(6) };
   if (p.startsWith('/mosque/'))    return { type: 'mosque', id: p.slice(8) };
   if (p.startsWith('/timetable/')) return { type: 'timetable', id: p.slice(11) };
-  if (p.startsWith('/blog/'))      return { type: 'blog', id: decodeURIComponent(p.slice(6)) };
+  if (p.startsWith('/blog/'))      return { type: 'blog', id: safeDecode(p.slice(6)) };
   if (p.startsWith('/masjid/')) {
     // Legacy /masjid/{id} → redirect to ?masjid= format
     const id = p.slice(8);

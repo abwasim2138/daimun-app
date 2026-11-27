@@ -6,8 +6,8 @@ import {
   SYNC_TAG, SyncError, TIMEZONE, applyPlan, cleanIgnore, fetchSchedule, findSource, planSync, shortDate, sourceUrl, todayIn,
   type TimeSource,
 } from './timesync.ts';
-import { allowedFeedUrl, inCheckWindow, parseFeed, planJanazas, toUtcIso } from './janazasync.ts';
-import { eventsUrl, parseTmaEvents, planEvents } from './eventsync.ts';
+import { allowedFeedUrl, inCheckWindow, parseFeed, planJanazas, toUtcIso, type SeenEntry } from './janazasync.ts';
+import { eventsUrl, isSyncedEventId, parseTmaEvents, planEvents } from './eventsync.ts';
 console.log('[BOOT] Imports resolved, v73-reset-flow', Date.now());
 
 const PREFIX = '/server';
@@ -516,6 +516,13 @@ app.delete('/mosques/:mosqueId/events/:eventId', requireAuth, requireMosqueAcces
     mosque.events = (mosque.events || []).filter((e: any) => e.id !== eventId);
     mosque.updatedAt = new Date().toISOString();
     await kv.set(`mosque:${mosqueId}`, mosque);
+    // An admin deleting an auto-synced event is the one signal that it should stay gone
+    if (isSyncedEventId(eventId)) {
+      const state: any = (await kv.get(`eventsync-state:${mosqueId}`)) || { written: {}, dismissed: [] };
+      state.dismissed = [...new Set([...(state.dismissed || []), eventId])].sort();
+      if (state.written) delete state.written[eventId];
+      await kv.set(`eventsync-state:${mosqueId}`, state);
+    }
     return c.json({ success: true });
   } catch (error) {
     console.log(`Error deleting event: ${error}`);
@@ -708,9 +715,10 @@ app.put('/janazas/:id', requireAuth, async (c) => {
     if (!existingJanaza) return c.json({ error: 'Janaza alert not found' }, 404);
     const deniedCurrent = await mosqueAccessDenied(c, existingJanaza.mosqueId);
     if (deniedCurrent) return deniedCurrent;
+    // Keep everything else (source, sourceLink…) so an auto-posted janaza stays recognisable
     const updatedJanaza = {
+      ...existingJanaza,
       id, mosqueId, dateTime, notes: notes || '',
-      createdAt: existingJanaza.createdAt,
       updatedAt: new Date().toISOString(),
     };
     await kv.set(`janaza:${id}`, updatedJanaza);
@@ -739,7 +747,10 @@ async function runJanazaSync(mosque: any, now: Date, dry: boolean) {
 
   const existing: Record<string, any> = {};
   for (const j of (await kv.getByPrefix('janaza:')) || []) existing[j.id] = j;
-  const seen = new Set(((await kv.getByPrefix(`janazasync-seen:${mosque.id}:`)) || []).map((r: any) => r.key));
+  const seen = new Map<string, SeenEntry>();
+  for (const r of (await kv.getByPrefix(`janazasync-seen:${mosque.id}:`)) || []) {
+    if (r?.key && r.janazaId) seen.set(r.key, { key: r.key, janazaId: r.janazaId, dateTime: r.dateTime });
+  }
 
   const plan = planJanazas(items, mosque.id, now, existing, seen);
   if (!dry) {
@@ -748,10 +759,12 @@ async function runJanazaSync(mosque: any, now: Date, dry: boolean) {
         id: c.id, mosqueId: c.mosqueId, dateTime: c.dateTime, notes: c.notes,
         createdAt: now.toISOString(), source: 'janazasync', sourceLink: c.link,
       });
-      await kv.set(`janazasync-seen:${c.key}`, { key: c.key, janazaId: c.id, at: now.toISOString() });
     }
     for (const u of plan.update) {
       await kv.set(`janaza:${u.id}`, { ...existing[u.id], dateTime: u.dateTime, notes: u.notes, updatedAt: now.toISOString() });
+    }
+    for (const r of plan.remember) {
+      await kv.set(`janazasync-seen:${r.key}`, { ...r, at: now.toISOString() });
     }
   }
   return plan;

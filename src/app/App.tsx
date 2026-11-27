@@ -16,7 +16,7 @@ import { MosqueCard } from './components/MosqueCard';
 import { GetAppPanel } from './components/GetAppPanel';
 import { MobileMiniHero } from './components/MobileMiniHero';
 import { shouldShowHero } from './utils/heroVisits';
-import { cachedZip, type ZipLocation } from './utils/zipLocation';
+import { cachedZip, clearZip, type ZipLocation } from './utils/zipLocation';
 import { ZipLocationForm } from './components/ZipLocationForm';
 import { APP_ICON_DATA_URL as appIcon } from './components/appIconData';
 import { MosqueDetailModal } from './components/MosqueDetailModal';
@@ -1044,6 +1044,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         (position) => {
           console.log('[Geolocation] GPS location granted:', position.coords.latitude, position.coords.longitude);
           setLocationSource('gps');
+          clearZip(); // precise location replaces the ZIP
+          setActiveZip(null);
           setUserLocation({
             lat: position.coords.latitude,
             lng: position.coords.longitude
@@ -1078,6 +1080,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
       navigator.geolocation.getCurrentPosition(
         (position) => {
           setLocationSource('gps');
+          clearZip(); // precise location replaces the ZIP
+          setActiveZip(null);
           setUserLocation({
             lat: position.coords.latitude,
             lng: position.coords.longitude
@@ -1093,11 +1097,21 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         (error) => {
           setLocationDenied(true);
           if (error.code === error.PERMISSION_DENIED) {
-            // A page can't show the prompt again once someone has said no (Safari remembers it,
-            // and often still reports "prompt" to the Permissions API), so always say how to undo it.
-            setLocationBlocked(true);
-            setLocationCardDismissed(false);
-            toast.error('Location is turned off for Daimun', { description: locationSettingsHelp(), duration: 10000 });
+            // Once someone has said no, a page can't show the prompt again; say how to undo it.
+            // Chromium reports that reliably ("denied"); if it says "prompt" the prompt was only
+            // dismissed and will show again, so stay quiet. Safari often reports "prompt" even after
+            // a no, so there we always explain.
+            const showHelp = () => {
+              setLocationBlocked(true);
+              setLocationCardDismissed(false);
+              toast.error('Location is turned off for Daimun', { description: locationSettingsHelp(), duration: 10000 });
+            };
+            const ua = navigator.userAgent;
+            const safari = /Safari/.test(ua) && !/Chrome|Chromium|CriOS|Edg|Android/.test(ua);
+            if (safari || !navigator.permissions?.query) showHelp();
+            else navigator.permissions.query({ name: 'geolocation' as PermissionName })
+              .then((r) => { if (r.state === 'denied') showHelp(); })
+              .catch(showHelp);
           } else if (error.code === error.POSITION_UNAVAILABLE) {
             toast.error('Location unavailable', { description: 'Check your device location settings and try again.' });
           } else if (error.code === error.TIMEOUT) {
@@ -1691,7 +1705,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     }
     
     // Get a representative mosque (first favorite, or first in list)
-    const representativeMosque = filteredMosques.find(m => favorites.has(m.id)) || filteredMosques[0];
+    const representativeMosque = sortedMosques.find(m => favorites.has(m.id)) || sortedMosques[0];
     
     if (!representativeMosque) {
       return { maghribPassed: false, currentDay: dayOfWeek };
@@ -1718,12 +1732,12 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     const maghribPassed = currentMinutes >= maghribMinutes;
     
     return { maghribPassed, currentDay: dayOfWeek };
-  }, [mosques, filteredMosques, favorites]);
+  }, [mosques, sortedMosques, favorites]);
 
   // Compute Tahajjud card data - Isha adhan time and whether Isha has passed
   const tahajjudCardData = useMemo(() => {
     // Get a representative mosque (first favorite, or first in list)
-    const representativeMosque = filteredMosques.find(m => favorites.has(m.id)) || filteredMosques[0];
+    const representativeMosque = sortedMosques.find(m => favorites.has(m.id)) || sortedMosques[0];
     
     if (!representativeMosque) {
       return { maghribAdhanTime: '', fajrAdhanTime: '', ishaAdhanTime: '', visible: false };
@@ -1754,7 +1768,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
       ishaAdhanTime: calculatedTimes.isha.adhan,
       visible
     };
-  }, [mosques, filteredMosques, favorites]);
+  }, [mosques, sortedMosques, favorites]);
 
   const handleShare = async (mosque: Mosque) => {
     const mosqueUrl = `${SITE_URL}?masjid=${mosque.id}`;

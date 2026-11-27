@@ -15,35 +15,31 @@ interface EditJanazaModalProps {
   onSubmit: (id: string, mosqueId: string, dateTime: string, notes: string) => Promise<void>;
 }
 
+/** "2026-11-28T01:30:00Z" → ["2026-11-27", "20:30"] in Tampa time (date and time from the same clock) */
+function tampaDateTime(iso: string): [string, string] {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(new Date(iso)).map((x) => [x.type, x.value]),
+  );
+  return [`${p.year}-${p.month}-${p.day}`, `${p.hour}:${p.minute}`];
+}
+
 export function EditJanazaModal({ isOpen, onClose, janaza, mosques, onSubmit }: EditJanazaModalProps) {
   const [selectedMosqueId, setSelectedMosqueId] = useState(janaza.mosqueId);
   const [notes, setNotes] = useState(janaza.notes);
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   // Parse existing dateTime
-  const existingDate = new Date(janaza.dateTime);
-  const [date, setDate] = useState(existingDate.toISOString().split('T')[0]);
-  const [time, setTime] = useState(
-    existingDate.toLocaleTimeString('en-US', { 
-      hour: '2-digit', 
-      minute: '2-digit',
-      hour12: false 
-    })
-  );
+  const [date, setDate] = useState(() => tampaDateTime(janaza.dateTime)[0]);
+  const [time, setTime] = useState(() => tampaDateTime(janaza.dateTime)[1]);
 
   // Reset form when janaza changes
   useEffect(() => {
     setSelectedMosqueId(janaza.mosqueId);
     setNotes(janaza.notes);
-    const existingDate = new Date(janaza.dateTime);
-    setDate(existingDate.toISOString().split('T')[0]);
-    setTime(
-      existingDate.toLocaleTimeString('en-US', { 
-        hour: '2-digit', 
-        minute: '2-digit',
-        hour12: false 
-      })
-    );
+    const [d, t] = tampaDateTime(janaza.dateTime);
+    setDate(d);
+    setTime(t);
   }, [janaza]);
 
   const handleSubmit = async (e: React.FormEvent) => {

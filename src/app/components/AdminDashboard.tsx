@@ -53,7 +53,8 @@ function freshness(mosque: Mosque): { label: string; stale: boolean } {
 
 /** The soonest scheduled change still to come, e.g. "Isha → 7:45 PM on Dec 3" */
 function nextScheduledChange(mosque: Mosque): string | null {
-  const today = new Date().toISOString().slice(0, 10);
+  const n = new Date();
+  const today = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; // local, not UTC
   const upcoming = (mosque.scheduledTimeChanges || [])
     .filter((c: any) => c?.startDate && c.startDate.slice(0, 10) > today && c.newTime)
     .sort((a: any, b: any) => a.startDate.localeCompare(b.startDate));

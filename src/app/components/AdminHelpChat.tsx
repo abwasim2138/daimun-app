@@ -97,7 +97,7 @@ const KB: KBEntry[] = [
   {
     keywords: ['volunteer', 'volunteers', 'community service'],
     question: 'Volunteers feature',
-    answer: `Public page (#/volunteers) + admin CRUD. Manage via chat:\n\n• **"List volunteers"** — see all opportunities\n• **"Add volunteer [title] at [url]"** — create new\n• **"Add volunteer [title] at [url] for [masjid]"** — masjid-specific\n• **"Delete volunteer [title]"** — remove by name\n\nOr use the Volunteers section in the admin dashboard.`,
+    answer: `Public page (#/volunteers) + admin CRUD. Manage via chat:\n\n• **"List volunteers"** — see all opportunities\n• **"Add volunteer [title] at [url]"** — create new\n• **"Add volunteer [title] at [url] for [masjid]"** — masjid-specific\n• **"Delete volunteer [title]"** — remove by name`,
     category: 'features',
   },
   {
@@ -115,7 +115,7 @@ const KB: KBEntry[] = [
   {
     keywords: ['khateeb', 'khatib', 'imam', 'speaker', 'friday speaker', 'sms'],
     question: 'Khateeb management',
-    answer: `Manage Friday khutbah speakers: add/edit/delete khateebs, assign to dates, send SMS reminders. Persisted via KV. Phone numbers need country code.`,
+    answer: `The khateeb directory has been removed from the admin dashboard to keep it simple. If you need it back, ask the Daimun team.`,
     category: 'events',
   },
   {

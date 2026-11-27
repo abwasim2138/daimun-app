@@ -40,7 +40,8 @@ export interface TmaEvent {
 }
 
 export const SYNCED_PREFIX = 'tma-';
-export const isSynced = (e: { id?: string }) => typeof e?.id === 'string' && e.id.startsWith(SYNCED_PREFIX);
+export const isSyncedEventId = (id: unknown) => typeof id === 'string' && id.startsWith(SYNCED_PREFIX);
+export const isSynced = (e: { id?: string }) => isSyncedEventId(e?.id);
 
 export function eventsUrl(id: string): string {
   return `https://themasjidapp.org/${encodeURIComponent(id)}/events`;
@@ -181,7 +182,7 @@ export const fingerprint = (e: DaimunEvent) =>
 export interface EventSyncState {
   /** synced event id → fingerprint of what we last wrote */
   written: Record<string, string>;
-  /** synced event ids an admin deleted: never added again */
+  /** synced event ids an admin deleted (recorded by the event DELETE endpoint): never added again */
   dismissed: string[];
 }
 
@@ -209,11 +210,12 @@ export function planEvents(current: DaimunEvent[], source: TmaEvent[], today: st
     if (dismissed.has(id)) continue;
     const have = synced.get(id);
     if (!have) {
-      if (written[id]) { dismissed.add(id); delete written[id]; continue; } // we added it, an admin removed it
-      if (manual.some((m) => sameTitle(m.title, ev.title))) { plan.overlapping.push(ev.title); continue; }
+      // Missing without an explicit delete (e.g. an admin saved the whole masjid from a page opened
+      // before the sync added it): put it back. Only a delete of the event itself dismisses it.
+      if (manual.some((m) => sameTitle(m.title, ev.title))) { plan.overlapping.push(ev.title); delete written[id]; continue; }
       plan.events.push(ev);
+      if (written[id]) plan.updated.push(ev.title); else plan.added.push(ev.title);
       written[id] = fingerprint(ev);
-      plan.added.push(ev.title);
       continue;
     }
     synced.delete(id);

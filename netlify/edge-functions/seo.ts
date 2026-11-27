@@ -342,8 +342,11 @@ export default async function handler(request: Request, context: Context): Promi
         });
       }
     } else if (pathname.startsWith("/blog/")) {
-      const post = postBySlug(decodeURIComponent(pathname.slice("/blog/".length)));
+      let slug = pathname.slice("/blog/".length);
+      try { slug = decodeURIComponent(slug); } catch { /* keep raw */ }
+      const post = postBySlug(slug);
       if (post) html = blogPostSeo(html, post);
+      else html = setMetaContent(html, /<meta\s+name="robots"[^>]*>/, `<meta name="robots" content="noindex" />`);
     } else if (pathname === "/") {
       html = await homeSeo(html);
     } else if (STATIC_META[pathname]) {
