@@ -1,5 +1,6 @@
 import type { Config } from "https://edge.netlify.com";
 import { SITE_URL, fetchMosques } from "../edge-lib/shared.ts";
+import { BLOG_POSTS } from "../../src/app/content/blog.ts";
 
 // Static, indexable content routes (in priority order).
 const STATIC_PATHS: Array<{ path: string; priority: string; changefreq: string }> = [
@@ -16,6 +17,7 @@ const STATIC_PATHS: Array<{ path: string; priority: string; changefreq: string }
   { path: "/charity", priority: "0.5", changefreq: "monthly" },
   { path: "/join", priority: "0.6", changefreq: "monthly" },
   { path: "/whats-new", priority: "0.4", changefreq: "weekly" },
+  { path: "/blog", priority: "0.6", changefreq: "weekly" },
 ];
 
 function urlEntry(loc: string, priority: string, changefreq: string, lastmod?: string): string {
@@ -35,6 +37,9 @@ export default async function handler(): Promise<Response> {
   const urls: string[] = STATIC_PATHS.map((s) =>
     urlEntry(`${SITE_URL}${s.path === "/" ? "/" : s.path}`, s.priority, s.changefreq),
   );
+  for (const p of BLOG_POSTS) {
+    urls.push(urlEntry(`${SITE_URL}/blog/${p.slug}`, "0.6", "monthly", p.updated ?? p.published));
+  }
 
   for (const m of mosques) {
     const loc = `${SITE_URL}/?masjid=${encodeURIComponent(m.id)}`;

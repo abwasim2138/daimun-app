@@ -10,6 +10,7 @@ import {
   jsonLdSafe,
   type Mosque,
 } from "../edge-lib/shared.ts";
+import { BLOG_POSTS, inlineParts, postBySlug, type BlogPost } from "../../src/app/content/blog.ts";
 
 // Static content pages get hand-written, keyword-aware meta.
 const STATIC_META: Record<string, { title: string; description: string }> = {
@@ -80,6 +81,11 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
     title: "Daimun for Android — Early Access",
     description:
       "Get early access to the Daimun Android app for Tampa Bay and Orlando prayer and iqama times.",
+  },
+  "/blog": {
+    title: "Blog — Tampa Bay & Orlando Muslim Guides | Daimun",
+    description:
+      "Practical guides for Muslims living in and visiting Tampa Bay and Orlando: where to pray, masjids, and everyday life.",
   },
   "/get-app": {
     title: "Get the Daimun App",
@@ -246,6 +252,64 @@ async function homeSeo(html: string): Promise<string> {
   return injectBody(html, crawlBlock);
 }
 
+/** Post text as plain HTML (links kept), for the crawlable mirror */
+function richHtml(s: string): string {
+  return inlineParts(s)
+    .map((p) => ("href" in p ? `<a href="${escapeHtml(p.href)}">${escapeHtml(p.text)}</a>` : escapeHtml(p.text)))
+    .join("");
+}
+
+function blogPostSeo(html: string, post: BlogPost): string {
+  const canonical = `${SITE_URL}/blog/${post.slug}`;
+  html = applyMeta(html, { title: `${post.seoTitle} | Daimun`, description: post.description, canonical });
+  html = setMetaContent(html, /<meta\s+property="og:type"[^>]*>/, `<meta property="og:type" content="article" />`);
+
+  const ld = {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: post.title,
+    description: post.description,
+    datePublished: post.published,
+    dateModified: post.updated ?? post.published,
+    mainEntityOfPage: canonical,
+    url: canonical,
+    image: `${SITE_URL}/og-image.png`,
+    inLanguage: "en-US",
+    author: { "@type": "Organization", name: "Daimun", url: SITE_URL },
+    publisher: { "@type": "Organization", name: "Daimun", url: SITE_URL },
+    about: ["Salah", "Muslim prayer", "Tampa Bay", "Orlando"],
+    spatialCoverage: [
+      { "@type": "Place", name: "Tampa Bay, Florida" },
+      { "@type": "Place", name: "Orlando, Florida" },
+    ],
+  };
+  html = injectHead(html, `<script type="application/ld+json">${jsonLdSafe(ld)}</script>`);
+
+  const body = post.sections
+    .map((s) => {
+      const blocks = s.blocks
+        .map((b) =>
+          "p" in b ? `<p>${richHtml(b.p)}</p>`
+          : "note" in b ? `<p>${richHtml(b.note)}</p>`
+          : `<ul>${("list" in b ? b.list : b.avoid).map((i) => `<li>${richHtml(i)}</li>`).join("")}</ul>`
+        )
+        .join("");
+      return `<h2>${escapeHtml(s.heading)}</h2>${blocks}`;
+    })
+    .join("");
+  const crawlBlock = `<div id="seo-content" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">
+      <article><h1>${escapeHtml(post.title)}</h1>${post.intro.map((p) => `<p>${richHtml(p)}</p>`).join("")}${body}</article>
+    </div>`;
+  return injectBody(html, crawlBlock);
+}
+
+function blogIndexSeo(html: string): string {
+  const links = BLOG_POSTS.map((p) => `<li><a href="/blog/${p.slug}">${escapeHtml(p.title)}</a> — ${escapeHtml(p.description)}</li>`).join("");
+  return injectBody(html, `<div id="seo-content" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">
+      <h1>Daimun Blog — Guides for Muslims in Tampa Bay &amp; Orlando</h1><ul>${links}</ul>
+    </div>`);
+}
+
 export default async function handler(request: Request, context: Context): Promise<Response> {
   const res = await context.next();
   const contentType = res.headers.get("content-type") ?? "";
@@ -277,11 +341,15 @@ export default async function handler(request: Request, context: Context): Promi
           canonical: `${SITE_URL}/timetable/${encodeURIComponent(m.id)}`,
         });
       }
+    } else if (pathname.startsWith("/blog/")) {
+      const post = postBySlug(decodeURIComponent(pathname.slice("/blog/".length)));
+      if (post) html = blogPostSeo(html, post);
     } else if (pathname === "/") {
       html = await homeSeo(html);
     } else if (STATIC_META[pathname]) {
       const { title, description } = STATIC_META[pathname];
       html = applyMeta(html, { title, description, canonical: `${SITE_URL}${pathname}` });
+      if (pathname === "/blog") html = blogIndexSeo(html);
     }
   } catch {
     // On any failure, serve the untouched shell — SEO is best-effort.

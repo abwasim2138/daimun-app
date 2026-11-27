@@ -74,6 +74,7 @@ function parsePathname(pathname: string, _params: URLSearchParams): Route {
   if (p.startsWith('/tv/'))        return { type: 'tv', id: p.slice(4) };  if (p.startsWith('/edit/'))      return { type: 'edit', id: p.slice(6) };
   if (p.startsWith('/mosque/'))    return { type: 'mosque', id: p.slice(8) };
   if (p.startsWith('/timetable/')) return { type: 'timetable', id: p.slice(11) };
+  if (p.startsWith('/blog/'))      return { type: 'blog', id: decodeURIComponent(p.slice(6)) };
   if (p.startsWith('/masjid/')) {
     // Legacy /masjid/{id} → redirect to ?masjid= format
     const id = p.slice(8);
@@ -104,6 +105,7 @@ function parsePathname(pathname: string, _params: URLSearchParams): Route {
     '/get-app':       'get-app',
     '/deeds':         'deeds',
     '/prayer-times':  'prayer-times',
+    '/blog':          'blog',
   };
 
   const staticType = staticRoutes[p];
