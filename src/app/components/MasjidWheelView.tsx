@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Star } from 'lucide-react';
+import { Star, Search, X } from 'lucide-react';
 import type { Mosque } from '../App';
 import { calculateIqamaTimes, getNextPrayer, type CalculatedIqamaTimes } from '../utils/iqamaCalculator';
 import { timeToMinutes } from '../utils/prayerTimes';
+import { rankMasjidMatches, words } from '../utils/masjidMatch';
 
 /**
  * Experimental mobile "wheel" view of the masjid list (Beta).
@@ -175,6 +176,10 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
   const [pos, setPos] = useState(0); // fractional row index at the centre line
   const [prayer, setPrayer] = useState<PrayerKey>('next');
   const [now, setNow] = useState(() => new Date());
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [highlight, setHighlight] = useState(0);
 
   // Keep countdowns and "next prayer" current
   useEffect(() => {
@@ -295,6 +300,45 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
 
   const activeIndex = Math.round(pos);
 
+  // Find-a-masjid: ranked fuzzy matches over the wheel's own rows
+  const matches = useMemo(
+    () => rankMasjidMatches(query, rows.map((r) => ({ name: r.mosque.name, address: r.mosque.address })), 6),
+    [query, rows]
+  );
+  useEffect(() => setHighlight(0), [query]);
+  const showSuggestions = searchOpen && query.trim().length > 0;
+
+  const selectMatch = (index: number) => {
+    scrollToIndex(index);
+    setQuery('');
+    setSearchOpen(false);
+    inputRef.current?.blur(); // drops the keyboard so the wheel is in view
+  };
+
+  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight((h) => Math.min(h + 1, matches.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight((h) => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const m = matches[highlight] ?? matches[0];
+      if (m) selectMatch(m.index);
+    } else if (e.key === 'Escape') {
+      if (query) setQuery('');
+      else inputRef.current?.blur();
+    }
+  };
+
+  /** Bold the words of a name that the query matched */
+  const highlightName = (name: string, matched: Set<string>) =>
+    name.split(/([A-Za-z0-9\u00C0-\u024F’']+)/).map((part, k) => {
+      const w = words(part)[0];
+      return w && matched.has(w) ? (
+        <span key={k} className="font-semibold text-gray-900 dark:text-white">{part}</span>
+      ) : (
+        <span key={k}>{part}</span>
+      );
+    });
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); scrollToIndex(activeIndex + 1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); scrollToIndex(activeIndex - 1); }
@@ -357,8 +401,95 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
 
   return (
     <div className="bg-white dark:bg-[#1C1C1E] rounded-2xl border border-gray-200/50 dark:border-white/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3),0_8px_24px_rgba(0,0,0,0.2)] overflow-hidden">
+      {/* Find a masjid — spins the wheel to it */}
+      <div className="relative px-3 pt-3">
+        <div className="flex items-center gap-2 h-10 px-3 rounded-xl bg-gray-100 dark:bg-white/[0.08] focus-within:ring-2 focus-within:ring-blue-500/40">
+          <Search className="w-4 h-4 flex-shrink-0 text-gray-400 dark:text-white/40" strokeWidth={2} />
+          <input
+            ref={inputRef}
+            type="search"
+            value={query}
+            onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); }}
+            onFocus={() => setSearchOpen(true)}
+            onBlur={() => setSearchOpen(false)}
+            onKeyDown={onSearchKeyDown}
+            placeholder="Find a masjid…"
+            enterKeyHint="go"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            role="combobox"
+            aria-label="Find a masjid"
+            aria-expanded={showSuggestions}
+            aria-controls="wheel-suggestions"
+            aria-activedescendant={showSuggestions && matches[highlight] ? `wheel-sugg-${highlight}` : undefined}
+            // 16px keeps iOS Safari from zooming in on focus
+            className="flex-1 min-w-0 bg-transparent text-[16px] text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-white/35 outline-none [&::-webkit-search-cancel-button]:hidden"
+          />
+          {query && (
+            <button
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => { setQuery(''); inputRef.current?.focus(); }}
+              className="w-6 h-6 -mr-1 flex items-center justify-center rounded-full bg-gray-300/80 dark:bg-white/20 text-white dark:text-white/80"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={2.5} />
+            </button>
+          )}
+        </div>
+
+        {showSuggestions && (
+          <div
+            id="wheel-suggestions"
+            role="listbox"
+            aria-label="Matching masajid"
+            className="absolute left-3 right-3 top-full mt-1.5 z-30 rounded-xl overflow-hidden bg-white/95 dark:bg-[#2C2C2E]/95 backdrop-blur-xl border border-gray-200/70 dark:border-white/[0.1] shadow-[0_8px_32px_rgba(0,0,0,0.14)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.5)]"
+          >
+            {matches.length === 0 ? (
+              <div className="px-4 py-3 text-[13px] text-gray-500 dark:text-white/45">No masjid matches “{query.trim()}”</div>
+            ) : (
+              matches.map((m, k) => {
+                const r = rows[m.index];
+                return (
+                  <button
+                    key={r.mosque.id}
+                    id={`wheel-sugg-${k}`}
+                    role="option"
+                    aria-selected={k === highlight}
+                    onPointerDown={(e) => e.preventDefault()} // keep focus so the tap lands
+                    onClick={() => selectMatch(m.index)}
+                    onMouseEnter={() => setHighlight(k)}
+                    className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
+                      k === highlight ? 'bg-gray-100 dark:bg-white/[0.08]' : ''
+                    } ${k > 0 ? 'border-t border-gray-100 dark:border-white/[0.05]' : ''}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[14px] text-gray-600 dark:text-white/65 truncate">
+                        {highlightName(r.mosque.name, m.matchedWords)}
+                      </div>
+                      {r.distance !== null && (
+                        <div className="text-[11px] text-gray-400 dark:text-white/35">{r.distance.toFixed(1)} mi</div>
+                      )}
+                    </div>
+                    {r.time && (
+                      <div className="flex-shrink-0 text-right">
+                        <div className={`text-[10px] uppercase tracking-wider font-semibold bg-gradient-to-r ${accentFor(r.label).text} bg-clip-text text-transparent`}>
+                          {r.label}
+                        </div>
+                        <div className="text-[13px] font-semibold text-gray-900 dark:text-white tabular-nums">{r.time}</div>
+                      </div>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Prayer chips */}
-      <div className="flex gap-1.5 overflow-x-auto px-3 pt-3 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Prayer">
+      <div className="flex gap-1.5 overflow-x-auto px-3 pt-2.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Prayer">
         {chips.map((c) => (
           <button
             key={c.key}

@@ -441,6 +441,9 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   });
   const changeListView = (v: 'list' | 'wheel') => {
     setListView(v);
+    // The wheel has its own find-a-masjid box and the header search is hidden in
+    // that mode, so drop any header query rather than leave an invisible filter.
+    if (v === 'wheel') setSearchQuery('');
     try { localStorage.setItem('daimun-list-view', v); } catch { /* private mode */ }
   };
   const isWheel = listView === 'wheel';
@@ -1926,8 +1929,9 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
           </div>
         </div>
         {/* SearchBar — inside sticky header so there's zero gap */}
+        {/* Hidden on mobile/tablet in wheel mode, which has its own search; desktop always shows it */}
         {!isLoading && !error && (
-          <div className="max-w-2xl mx-auto px-5 pb-3">
+          <div className={`max-w-2xl mx-auto px-5 pb-3 ${isWheel ? 'hidden lg:block' : ''}`}>
             <SearchBar
               value={searchQuery}
               onChange={setSearchQuery}
