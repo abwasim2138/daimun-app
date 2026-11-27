@@ -84,9 +84,16 @@ function MosqueQuickCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  // A tap that only closes the ⋯ menu shouldn't also open the edit page
+  const menuJustClosedRef = useRef(false);
   useEffect(() => {
     if (!menuOpen) return;
-    const close = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false); };
+    const close = (e: PointerEvent) => {
+      if (menuRef.current?.contains(e.target as Node)) return;
+      setMenuOpen(false);
+      menuJustClosedRef.current = true;
+      window.setTimeout(() => { menuJustClosedRef.current = false; }, 400);
+    };
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
   }, [menuOpen]);
@@ -119,13 +126,18 @@ function MosqueQuickCard({
   };
 
   return (
-    <div {...(isFirst ? { 'data-onboard': 'masjid-card' } : {})} className={`bg-white dark:bg-[#1C1C1C] border rounded-2xl ${mosque.temporarilyHidden ? 'border-orange-300 dark:border-orange-700/40' : 'border-gray-200 dark:border-white/[0.1]'}`}>
+    <div
+      {...(isFirst ? { 'data-onboard': 'masjid-card' } : {})}
+      // The whole card opens the edit page; the buttons inside stop the click from reaching here
+      onClick={() => { if (!menuJustClosedRef.current) onEdit(); }}
+      className={`cursor-pointer bg-white dark:bg-[#1C1C1C] border rounded-2xl transition-colors hover:border-gray-300 dark:hover:border-white/20 ${mosque.temporarilyHidden ? 'border-orange-300 dark:border-orange-700/40' : 'border-gray-200 dark:border-white/[0.1]'}`}
+    >
       {mosque.temporarilyHidden && (
         <div className="rounded-t-2xl bg-orange-50 dark:bg-orange-950/20 border-b border-orange-200 dark:border-orange-800/30 px-4 py-2 flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-[13px] font-medium text-orange-600 dark:text-orange-400">
             <EyeOff className="w-3.5 h-3.5" /> Hidden from users
           </span>
-          <button onClick={onToggleUserVisibility} disabled={isTogglingVisibility} className="text-[13px] font-medium text-orange-600 dark:text-orange-400 underline underline-offset-2 disabled:opacity-50">
+          <button onClick={(e) => { e.stopPropagation(); onToggleUserVisibility(); }} disabled={isTogglingVisibility} className="text-[13px] font-medium text-orange-600 dark:text-orange-400 underline underline-offset-2 disabled:opacity-50">
             {isTogglingVisibility ? 'Restoring…' : 'Make visible'}
           </button>
         </div>
@@ -144,7 +156,7 @@ function MosqueQuickCard({
             )}
           </div>
         </div>
-        <div className="relative flex-shrink-0" ref={menuRef}>
+        <div className="relative flex-shrink-0" ref={menuRef} onClick={(e) => e.stopPropagation()}>
           <button
             onClick={() => setMenuOpen((o) => !o)}
             aria-label="More actions"
@@ -216,7 +228,7 @@ function MosqueQuickCard({
               {rp.khatmQuran && <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Khatm</span>}
             </div>
           ) : (
-            <button onClick={onEdit} className="w-full flex items-center gap-2 rounded-xl bg-purple-50 dark:bg-purple-500/10 px-3 py-2 text-left text-[13px] text-purple-800 dark:text-purple-300 active:scale-[0.99]">
+            <button onClick={(e) => { e.stopPropagation(); onEdit(); }} className="w-full flex items-center gap-2 rounded-xl bg-purple-50 dark:bg-purple-500/10 px-3 py-2 text-left text-[13px] text-purple-800 dark:text-purple-300 active:scale-[0.99]">
               <Moon className="w-4 h-4 flex-shrink-0" />
               <span className="flex-1">Add this year’s Ramadan program</span>
               <ChevronRight className="w-4 h-4 flex-shrink-0 opacity-60" />
@@ -228,7 +240,7 @@ function MosqueQuickCard({
       {/* One clear action */}
       <div className="p-4 pt-3">
         <button
-          onClick={onEdit}
+          onClick={(e) => { e.stopPropagation(); onEdit(); }}
           className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[14px] font-medium hover:bg-gray-800 dark:hover:bg-white/90 active:scale-[0.99] transition"
         >
           <Edit2 className="w-4 h-4" /> Edit times &amp; events
