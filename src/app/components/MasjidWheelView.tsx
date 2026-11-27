@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Star, Search, X } from 'lucide-react';
+import { Star, Search, X, History } from 'lucide-react';
 import type { Mosque } from '../App';
 import { calculateIqamaTimes, getNextPrayer, type CalculatedIqamaTimes } from '../utils/iqamaCalculator';
 import { timeToMinutes } from '../utils/prayerTimes';
 import { rankMasjidMatches, words } from '../utils/masjidMatch';
+import { loadRecents, rankRecents, recordVisit, clearRecents } from '../utils/smartRecents';
 
 /**
  * Experimental mobile "wheel" view of the masjid list (Beta).
@@ -214,9 +215,27 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mosques, now.toDateString()]);
 
+  // Smart recents: read once when the wheel opens, so the order stays put while
+  // spinning; picks made now are saved and shape the order on the next visit.
+  const [recentsStore, setRecentsStore] = useState(loadRecents);
+  const contextSlot = useMemo(() => {
+    const m = mosques[0];
+    const tm = m && timesById.get(m.id);
+    return tm ? getNextPrayer(tm, m.offeredPrayers).name.toLowerCase() : null;
+  }, [mosques, timesById]);
+  const recentIds = useMemo(() => rankRecents(recentsStore, contextSlot), [recentsStore, contextSlot]);
+  const recentSet = useMemo(() => new Set(recentIds), [recentIds]);
+  // Smart picks first, then the incoming order (favourites, then by distance)
+  const ordered = useMemo(() => {
+    const byId = new Map(mosques.map((m) => [m.id, m] as const));
+    const top = recentIds.map((id) => byId.get(id)).filter((m): m is Mosque => !!m);
+    const topIds = new Set(top.map((m) => m.id));
+    return [...top, ...mosques.filter((m) => !topIds.has(m.id))];
+  }, [mosques, recentIds]);
+
   const rows: Row[] = useMemo(() => {
     const nowMin = now.getHours() * 60 + now.getMinutes();
-    return mosques.map((mosque) => {
+    return ordered.map((mosque) => {
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, mosque.latitude, mosque.longitude)
         : null;
@@ -259,10 +278,10 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
       const iqama = times[prayer].iqama;
       return { mosque, distance, label, time: iqama, caption: 'Iqama', minutesUntil: timeToMinutes(iqama) - nowMin };
     });
-  }, [mosques, timesById, prayer, now, isFriday, userLocation, calculateDistance]);
+  }, [ordered, timesById, prayer, now, isFriday, userLocation, calculateDistance]);
 
   // New list (search / sort change): back to the top
-  const listKey = useMemo(() => mosques.map((m) => m.id).join('|'), [mosques]);
+  const listKey = useMemo(() => ordered.map((m) => m.id).join('|'), [ordered]);
   useEffect(() => {
     if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
     setPos(0);
@@ -308,7 +327,17 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
   useEffect(() => setHighlight(0), [query]);
   const showSuggestions = searchOpen && query.trim().length > 0;
 
+  // A "pick" = opening a masjid's details or choosing it from search
+  const remember = (r: Row | undefined) => {
+    if (r) recordVisit(r.mosque.id, r.time ? r.label.toLowerCase() : null);
+  };
+  const openDetail = (r: Row) => {
+    remember(r);
+    onDetail(r.mosque);
+  };
+
   const selectMatch = (index: number) => {
+    remember(rows[index]);
     scrollToIndex(index);
     setQuery('');
     setSearchOpen(false);
@@ -345,7 +374,7 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
     else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       const r = rows[activeIndex];
-      if (r) onDetail(r.mosque);
+      if (r) openDetail(r);
     }
   };
 
@@ -555,12 +584,16 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
                 role="option"
                 aria-selected={i === activeIndex}
                 aria-label={`${r.mosque.name}${r.time ? `, ${r.label} ${r.caption.toLowerCase()} ${r.time}` : ''}`}
-                onClick={() => (i === activeIndex ? onDetail(r.mosque) : scrollToIndex(i))}
+                onClick={() => (i === activeIndex ? openDetail(r) : scrollToIndex(i))}
                 className="snap-center flex flex-col justify-center pl-5 pr-2 cursor-pointer select-none"
                 style={{ height: ROW_H, opacity, transform, transformOrigin: 'left center' }}
               >
                 <div className="flex items-center gap-1.5 min-w-0">
-                  {isFav && <Star className="w-3 h-3 flex-shrink-0 fill-yellow-400 text-yellow-400" strokeWidth={2} />}
+                  {isFav ? (
+                    <Star className="w-3 h-3 flex-shrink-0 fill-yellow-400 text-yellow-400" strokeWidth={2} />
+                  ) : recentSet.has(r.mosque.id) ? (
+                    <History className="w-3 h-3 flex-shrink-0 text-blue-500 dark:text-blue-400" strokeWidth={2.25} aria-label="Recent" />
+                  ) : null}
                   <span
                     className={`text-[15px] tracking-tight truncate ${i === activeIndex ? 'font-bold text-gray-900 dark:text-white' : 'font-semibold text-gray-700 dark:text-white/80'}`}
                   >
@@ -614,6 +647,17 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
 
       <div className="px-4 pb-3 pt-1 text-[11px] text-gray-400 dark:text-white/30 text-center">
         Spin to compare · tap the centre row for details
+        {recentIds.length > 0 && (
+          <>
+            {' · '}
+            <button
+              onClick={() => { clearRecents(); setRecentsStore({}); }}
+              className="underline underline-offset-2 hover:text-gray-600 dark:hover:text-white/60"
+            >
+              Clear recents
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
