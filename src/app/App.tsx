@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, startTransition, Suspense } from 'react';
-import { MapPin, MoreHorizontal, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Megaphone, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Table2, Rows3, Disc3 } from 'lucide-react';
+import { MapPin, MoreHorizontal, CalendarClock, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Megaphone, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Rows3, Disc3 } from 'lucide-react';
 import { projectId, publicAnonKey } from './utils/supabase/info';
 import { API_URL, SITE_URL } from './utils/api';
 import { navigate, parseRoute } from './utils/router';
@@ -1980,18 +1980,6 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
             </div>
           </div>
         </div>
-        {/* SearchBar — inside sticky header so there's zero gap */}
-        {/* Hidden on mobile/tablet in wheel mode, which has its own search; desktop always shows it */}
-        {!isLoading && !error && (
-          <div className={`max-w-2xl mx-auto px-5 pb-3 ${isWheel ? 'hidden lg:block' : ''}`}>
-            <SearchBar
-              value={searchQuery}
-              onChange={setSearchQuery}
-              locationSource={locationSource}
-              onRequestLocation={requestLocation}
-            />
-          </div>
-        )}
       </div>
 
       {showHero && (
@@ -2083,25 +2071,6 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 <p className="text-xs text-gray-400 dark:text-white/30">Loading masajid…</p>
               </div>
             ) : (
-              <>
-                {/* Smart Search Answer Card — contextual info above results */}
-                {searchQuery && (
-                  <SmartSearchCard
-                    query={searchQuery}
-                    mosques={mosques}
-                    favorites={favorites}
-                    userLocation={userLocation}
-                  />
-                )}
-
-                {filteredMosques.length === 0 ? (
-                  <div className="text-center py-12 text-gray-500 dark:text-white/45">
-                    <p>{searchQuery ? 'No matching masajid' : 'No masajid found'}</p>
-                    {searchQuery && (
-                      <p className="text-xs mt-1 text-gray-400 dark:text-white/30">Try a different search or check spelling</p>
-                    )}
-                  </div>
-                ) : (
               <>
                 {/* Info cards: stacked on mobile/tablet (space-y-4, as before); on lg+ they
                     sit side by side in their own 2/3-column grid, full-row above the masjid
@@ -2262,6 +2231,35 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
                 </div>
 
+                {/* Search: at the start of the list. Mobile wheel mode has its own find box. */}
+                <div className={isWheel ? 'hidden lg:block' : ''}>
+                  <SearchBar
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    locationSource={locationSource}
+                    onRequestLocation={requestLocation}
+                  />
+                </div>
+
+                {/* Smart Search Answer Card — contextual info above results */}
+                {searchQuery && (
+                  <SmartSearchCard
+                    query={searchQuery}
+                    mosques={mosques}
+                    favorites={favorites}
+                    userLocation={userLocation}
+                  />
+                )}
+
+                {filteredMosques.length === 0 ? (
+                  <div className="text-center py-12 text-gray-500 dark:text-white/45">
+                    <p>{searchQuery ? 'No matching masajid' : 'No masajid found'}</p>
+                    {searchQuery && (
+                      <p className="text-xs mt-1 text-gray-400 dark:text-white/30">Try a different search or check spelling</p>
+                    )}
+                  </div>
+                ) : (
+              <>
                 {/* List / Wheel (Beta) switch — mobile & tablet only */}
                 <div className="lg:hidden flex items-center justify-between pt-1">
                   <span className="text-[13px] text-gray-500 dark:text-white/45">
@@ -2418,7 +2416,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
           {/* Main links: square buttons. Everything else lives under "More". */}
           <div className="grid grid-cols-5 gap-2 max-w-md mx-auto w-full">
             {([
-              { label: 'All Times', icon: Table2, href: '/prayer-times' },
+              { label: 'All Times', icon: CalendarClock, href: '/prayer-times' },
               { label: 'Qibla', icon: Compass, href: '/qibla' },
               { label: 'Blog', icon: BookOpen, href: '/blog' },
               { label: 'Report Bug', icon: TriangleAlert, onClick: () => setShowBugReportModal(true) },

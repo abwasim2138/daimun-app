@@ -10,14 +10,11 @@ interface SearchBarProps {
 
 const PLACEHOLDER_HINTS = [
   'Search masajid\u2026',
-  '\u201cfajr time\u201d',
-  '\u201ctaraweeh near me\u201d',
-  '\u201ciftar provided\u201d',
-  '\u201cjumuah times\u201d',
-  '\u201c20 rakat\u201d',
   '\u201cnext prayer\u201d',
-  '\u201ceid prayer\u201d',
-  '\u201cqiyam\u201d',
+  '\u201cjumuah times\u201d',
+  '\u201cfajr time\u201d',
+  '\u201cisha near me\u201d',
+  '\u201cnearby\u201d',
 ];
 
 const ROTATE_INTERVAL = 3400; // ms per hint
