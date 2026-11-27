@@ -6,14 +6,12 @@ import {
   EyeOff, Eye, ChevronDown, Phone, Trash2, UserPlus, Mic,
   Moon, Utensils, Star, BookOpen, DoorClosed, Rows3, Mail, Building2,
   Search, MessageSquare, LogOut, Megaphone, Check, ShieldCheck, Users, Pencil, ShieldOff,
-  KeyRound, Share2, Smartphone, HandHeart
+  KeyRound, Share2, Smartphone, HandHeart, MoreHorizontal, BarChart3
 } from 'lucide-react';
 import { toHijri } from 'hijri-converter';
 import { Mosque } from '../App';
 import { calculateIqamaTimes, getNextPrayer } from '../utils/iqamaCalculator';
 import { timeToMinutes } from '../utils/prayerTimes';
-import { generateAdminSuggestions, getSuggestionSummary, AdminSuggestion } from '../utils/adminSuggestions';
-import { getMosqueStabilityScore, MosqueStabilityScore } from '../utils/adminSuggestions';
 import { CorrectionInbox } from './CorrectionInbox';
 import { BugReportInbox } from './BugReportInbox';
 import { useAuth } from './AuthContext';
@@ -21,8 +19,6 @@ import { projectId, publicAnonKey } from '../utils/supabase/info';
 import { API_URL, SITE_URL } from '../utils/api';
 import { motion } from 'motion/react';
 import { AnalyticsSection } from './AnalyticsSection';
-import { VolunteerAdminSection } from './VolunteerAdminSection';
-import { CharityAdminSection } from './CharityAdminSection';
 import { MasjidScopeDropdown } from './MasjidScopeDropdown';
 import { AdminHelpChat } from './AdminHelpChat';
 
@@ -38,358 +34,208 @@ interface AdminDashboardProps {
   onLogout?: () => void;
 }
 
-function SeverityIcon({ severity }: { severity: 'urgent' | 'warning' | 'info' }) {
-  switch (severity) {
-    case 'urgent':
-      return <AlertTriangle className="w-4 h-4 text-red-500 dark:text-red-400 flex-shrink-0" />;
-    case 'warning':
-      return <AlertCircle className="w-4 h-4 text-amber-500 dark:text-amber-400 flex-shrink-0" />;
-    case 'info':
-      return <Info className="w-4 h-4 text-blue-500 dark:text-blue-400 flex-shrink-0" />;
-  }
+/** True from mid-Sha'ban through the first days of Shawwal: the only time the Ramadan program matters */
+function isRamadanSeason(now: Date): boolean {
+  const h = toHijri(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  return (h.hm === 8 && h.hd >= 15) || h.hm === 9 || (h.hm === 10 && h.hd <= 3);
 }
 
-function SeverityBadge({ severity }: { severity: 'urgent' | 'warning' | 'info' }) {
-  const styles = {
-    urgent: 'bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-900/40',
-    warning: 'bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/40',
-    info: 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900/40',
-  };
-  const labels = { urgent: 'Urgent', warning: 'Attention', info: 'Tip' };
-
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium rounded-full border ${styles[severity]}`}>
-      {labels[severity]}
-    </span>
-  );
+/** "3d ago" style freshness, and whether the latest change came from auto-sync */
+function freshness(mosque: Mosque): { label: string; stale: boolean } {
+  const localTs = typeof window !== 'undefined' ? localStorage.getItem(`mosque-updated:${mosque.id}`) : null;
+  const at = mosque.updatedAt || localTs;
+  if (!at) return { label: 'Never updated', stale: true };
+  const h = (Date.now() - new Date(at).getTime()) / 3_600_000;
+  const ago = h < 1 ? 'just now' : h < 24 ? `${Math.floor(h)}h ago` : h < 168 ? `${Math.floor(h / 24)}d ago` : `${Math.floor(h / 168)}w ago`;
+  const auto = !!mosque.autoUpdatedAt && mosque.autoUpdatedAt === at;
+  return { label: `${auto ? 'Auto-updated' : 'Updated'} ${ago}`, stale: h >= 24 * 30 };
 }
 
-function MosqueQuickCard({ 
-  mosque, 
-  suggestions,
-  stabilityScore,
+/** The soonest scheduled change still to come, e.g. "Isha → 7:45 PM on Dec 3" */
+function nextScheduledChange(mosque: Mosque): string | null {
+  const today = new Date().toISOString().slice(0, 10);
+  const upcoming = (mosque.scheduledTimeChanges || [])
+    .filter((c: any) => c?.startDate && c.startDate.slice(0, 10) > today && c.newTime)
+    .sort((a: any, b: any) => a.startDate.localeCompare(b.startDate));
+  const c: any = upcoming[0];
+  if (!c) return null;
+  const [y, m, d] = c.startDate.slice(0, 10).split('-').map(Number);
+  const when = new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const prayer = String(c.prayer || '').charAt(0).toUpperCase() + String(c.prayer || '').slice(1);
+  const more = upcoming.length > 1 ? ` · +${upcoming.length - 1} more` : '';
+  return `${prayer} → ${c.newTime} on ${when}${more}`;
+}
+
+function MosqueQuickCard({
+  mosque,
   onEdit,
   onHide,
   onToggleUserVisibility,
   isTogglingVisibility,
-  isFirst
-}: { 
+  isFirst,
+}: {
   mosque: Mosque;
-  suggestions: AdminSuggestion[];
-  stabilityScore: MosqueStabilityScore;
   onEdit: () => void;
   onHide: () => void;
   onToggleUserVisibility: () => void;
   isTogglingVisibility?: boolean;
   isFirst?: boolean;
 }) {
-  const [shareLabel, setShareLabel] = useState('Share');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menuOpen]);
+
   const now = new Date();
   const calculated = calculateIqamaTimes(
     mosque.latitude, mosque.longitude, mosque.iqamaTimes, now,
-    mosque.calculationMethod || 'NorthAmerica',
-    mosque.asrMethod || 'Standard',
-    mosque.scheduledTimeChanges
+    mosque.calculationMethod || 'NorthAmerica', mosque.asrMethod || 'Standard', mosque.scheduledTimeChanges
   );
   const nextPrayer = getNextPrayer(calculated, mosque.offeredPrayers);
+  const fresh = freshness(mosque);
+  const change = nextScheduledChange(mosque);
+  const autoSync = !!(mosque as any).timeSync?.enabled;
+  const jumuah = calculated.jumuah ? (Array.isArray(calculated.jumuah) ? calculated.jumuah : [calculated.jumuah]) : [];
 
-  // Check if it's Ramadan
-  const hijri = toHijri(now.getFullYear(), now.getMonth() + 1, now.getDate());
-  const isRamadan = hijri.hm === 9;
   const rp = mosque.ramadanProgram;
   const hasRamadanProgram = rp && (rp.tarawih || rp.iftarProvided || rp.itikaf || rp.qiyam || rp.khatmQuran);
+  const showRamadan = isRamadanSeason(now);
 
-  // Get update freshness
-  const localTs = typeof window !== 'undefined' ? localStorage.getItem(`mosque-updated:${mosque.id}`) : null;
-  const updatedAtStr = mosque.updatedAt || localTs;
-  let freshnessLabel = 'Never updated';
-  let freshnessColor = 'text-gray-400 dark:text-white/30';
-  
-  if (updatedAtStr) {
-    const diffHours = (Date.now() - new Date(updatedAtStr).getTime()) / (1000 * 60 * 60);
-    if (diffHours < 1) {
-      freshnessLabel = 'Just updated';
-      freshnessColor = 'text-emerald-600 dark:text-emerald-400';
-    } else if (diffHours < 24) {
-      freshnessLabel = `${Math.floor(diffHours)}h ago`;
-      freshnessColor = 'text-emerald-600 dark:text-emerald-400';
-    } else if (diffHours < 168) {
-      freshnessLabel = `${Math.floor(diffHours / 24)}d ago`;
-      freshnessColor = 'text-gray-500 dark:text-white/50';
+  const share = () => {
+    setMenuOpen(false);
+    const url = `${SITE_URL}?masjid=${mosque.id}`;
+    if (navigator.share) {
+      navigator.share({ title: mosque.name, text: `${mosque.name} — Iqama Times`, url }).catch(() => {});
     } else {
-      freshnessLabel = `${Math.floor(diffHours / 168)}w ago`;
-      freshnessColor = 'text-amber-500 dark:text-amber-400';
+      navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
     }
-    // Latest change came from automatic time sync, not an admin
-    if (mosque.autoUpdatedAt && mosque.autoUpdatedAt === updatedAtStr) {
-      freshnessLabel = diffHours < 1 ? 'Just auto-updated' : `Auto-updated ${freshnessLabel}`;
-    }
-  }
-
-  const mosqueUrgent = suggestions.filter(s => s.severity === 'urgent').length;
-  const mosqueWarning = suggestions.filter(s => s.severity === 'warning').length;
+  };
 
   return (
-    <div {...(isFirst ? { 'data-onboard': 'masjid-card' } : {})} className={`bg-white dark:bg-[#1C1C1C] border rounded-2xl overflow-hidden ${mosque.temporarilyHidden ? 'border-orange-300 dark:border-orange-700/40' : 'border-gray-200 dark:border-white/[0.1]'}`}>
-      {/* Temporarily Hidden from Users Banner */}
+    <div {...(isFirst ? { 'data-onboard': 'masjid-card' } : {})} className={`bg-white dark:bg-[#1C1C1C] border rounded-2xl ${mosque.temporarilyHidden ? 'border-orange-300 dark:border-orange-700/40' : 'border-gray-200 dark:border-white/[0.1]'}`}>
       {mosque.temporarilyHidden && (
-        <div className="bg-orange-50 dark:bg-orange-950/20 border-b border-orange-200 dark:border-orange-800/30 px-4 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <EyeOff className="w-3.5 h-3.5 text-orange-500 dark:text-orange-400" />
-            <span className="text-[12px] font-medium text-orange-600 dark:text-orange-400">Hidden from users</span>
-          </div>
-          <button
-            onClick={onToggleUserVisibility}
-            disabled={isTogglingVisibility}
-            className="text-[12px] font-medium text-orange-600 dark:text-orange-400 hover:text-orange-700 dark:hover:text-orange-300 underline underline-offset-2 transition-colors disabled:opacity-50"
-          >
+        <div className="rounded-t-2xl bg-orange-50 dark:bg-orange-950/20 border-b border-orange-200 dark:border-orange-800/30 px-4 py-2 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-[13px] font-medium text-orange-600 dark:text-orange-400">
+            <EyeOff className="w-3.5 h-3.5" /> Hidden from users
+          </span>
+          <button onClick={onToggleUserVisibility} disabled={isTogglingVisibility} className="text-[13px] font-medium text-orange-600 dark:text-orange-400 underline underline-offset-2 disabled:opacity-50">
             {isTogglingVisibility ? 'Restoring…' : 'Make visible'}
           </button>
         </div>
       )}
-      {/* Header */}
-      <div className="p-4 pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex-1 min-w-0">
-            <h3 className="font-medium text-gray-900 dark:text-white truncate">{mosque.name}</h3>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <Clock className="w-3 h-3 text-gray-400 dark:text-white/30" />
-              <span className={`text-[12px] ${freshnessColor}`}>{freshnessLabel}</span>
-              <span className="text-gray-200 dark:text-white/10">·</span>
-              <div className="flex items-center gap-1">
-                <div className={`w-1.5 h-1.5 rounded-full ${
-                  stabilityScore.overall >= 90 ? 'bg-emerald-500 dark:bg-emerald-400' :
-                  stabilityScore.overall >= 75 ? 'bg-blue-500 dark:bg-blue-400' :
-                  stabilityScore.overall >= 55 ? 'bg-amber-500 dark:bg-amber-400' :
-                  stabilityScore.overall >= 35 ? 'bg-orange-500 dark:bg-orange-400' :
-                  'bg-red-500 dark:bg-red-400'
-                }`} />
-                <span className={`text-[11px] ${stabilityScore.color}`}>{stabilityScore.label}</span>
-              </div>
+
+      {/* Name and status */}
+      <div className="px-4 pt-4 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-[16px] font-semibold leading-snug text-gray-900 dark:text-white">{mosque.name}</h3>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+            <span className={fresh.stale ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-white/50'}>{fresh.label}</span>
+            {autoSync && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+                <RefreshCw className="w-3 h-3" /> Auto-sync
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="relative flex-shrink-0" ref={menuRef}>
+          <button
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label="More actions"
+            aria-expanded={menuOpen}
+            className="p-2 -mr-2 -mt-1 rounded-lg text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.08] active:scale-95"
+          >
+            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <MoreHorizontal className="w-5 h-5" />}
+          </button>
+          {menuOpen && (
+            <div role="menu" className="absolute right-0 top-full mt-1 z-20 w-52 overflow-hidden rounded-xl bg-white dark:bg-[#2C2C2E] border border-gray-200 dark:border-white/[0.1] shadow-lg">
+              <button role="menuitem" onClick={share} className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[14px] text-gray-700 dark:text-white/80 hover:bg-gray-50 dark:hover:bg-white/[0.06]">
+                <Share2 className="w-4 h-4" /> Share masjid page
+              </button>
+              <button role="menuitem" onClick={() => { setMenuOpen(false); onToggleUserVisibility(); }} disabled={isTogglingVisibility} className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[14px] text-gray-700 dark:text-white/80 hover:bg-gray-50 dark:hover:bg-white/[0.06] disabled:opacity-50">
+                {mosque.temporarilyHidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                {mosque.temporarilyHidden ? 'Show to users' : 'Hide from users'}
+              </button>
+              <button role="menuitem" onClick={() => { setMenuOpen(false); onHide(); }} {...(isFirst ? { 'data-onboard': 'hide-btn' } : {})} className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-[14px] text-gray-500 dark:text-white/55 hover:bg-gray-50 dark:hover:bg-white/[0.06] border-t border-gray-100 dark:border-white/[0.06]">
+                <X className="w-4 h-4" /> Remove from my dashboard
+              </button>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {mosqueUrgent > 0 && (
-              <span className="flex items-center justify-center w-5 h-5 rounded-full bg-red-100 dark:bg-red-950/40 text-[11px] font-medium text-red-600 dark:text-red-400">
-                {mosqueUrgent}
-              </span>
-            )}
-            {mosqueWarning > 0 && (
-              <span className="flex items-center justify-center w-5 h-5 rounded-full bg-amber-100 dark:bg-amber-950/40 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                {mosqueWarning}
-              </span>
-            )}
-            <button
-              onClick={onEdit}
-              className="p-2 hover:bg-gray-100 dark:hover:bg-white/[0.08] rounded-lg transition-colors active:scale-95"
-              aria-label="Edit mosque"
-            >
-              <Edit2 className="w-4 h-4 text-gray-500 dark:text-white/50" />
-            </button>
-            <button
-              onClick={onHide}
-              {...(isFirst ? { 'data-onboard': 'hide-btn' } : {})}
-              className="p-2 hover:bg-gray-100 dark:hover:bg-white/[0.08] rounded-lg transition-colors active:scale-95"
-              aria-label="Hide mosque"
-            >
-              <EyeOff className="w-4 h-4 text-gray-500 dark:text-white/50" />
-            </button>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Compact prayer times grid */}
-      <div className="px-4 pb-3">
-        <div className="grid grid-cols-5 gap-1">
-          {(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as const).map(prayer => {
-            const isOffered = !mosque.offeredPrayers || mosque.offeredPrayers.length === 0 || mosque.offeredPrayers.includes(prayer);
-            const isNext = isOffered && nextPrayer.name.toLowerCase() === prayer;
+      {/* Today's iqama times */}
+      <div className="px-4 pt-3">
+        <div className="grid grid-cols-5 rounded-xl bg-gray-50 dark:bg-white/[0.03] divide-x divide-gray-200/70 dark:divide-white/[0.06]">
+          {(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as const).map((prayer) => {
+            const offered = !mosque.offeredPrayers || mosque.offeredPrayers.length === 0 || mosque.offeredPrayers.includes(prayer);
+            const isNext = offered && nextPrayer.name.toLowerCase() === prayer;
+            const [t, ap] = offered ? calculated[prayer].iqama.split(' ') : ['—', ''];
             return (
-              <div 
-                key={prayer} 
-                className={`text-center py-1.5 px-1 rounded-lg ${
-                  isNext 
-                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/30' 
-                    : 'bg-gray-50 dark:bg-white/[0.03]'
-                }`}
-              >
-                <div className={`text-[10px] uppercase tracking-wider ${
-                  isNext ? 'text-emerald-600 dark:text-emerald-400' : isOffered ? 'text-gray-400 dark:text-white/30' : 'text-gray-300 dark:text-white/15'
-                }`}>
-                  {prayer === 'maghrib' ? 'Mgrb' : prayer.charAt(0).toUpperCase() + prayer.slice(1)}
+              <div key={prayer} className={`py-2 text-center ${isNext ? 'bg-emerald-50 dark:bg-emerald-500/10 first:rounded-l-xl last:rounded-r-xl' : ''}`}>
+                <div className={`text-[11px] font-medium ${isNext ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-500 dark:text-white/45'}`}>
+                  {prayer.charAt(0).toUpperCase() + prayer.slice(1)}
                 </div>
-                <div className={`text-[12px] mt-0.5 ${
-                  isNext ? 'text-emerald-700 dark:text-emerald-300 font-medium' : isOffered ? 'text-gray-700 dark:text-white/70' : 'text-gray-300 dark:text-white/15'
-                }`}>
-                  {isOffered ? calculated[prayer].iqama : '—'}
+                <div className={`mt-0.5 text-[15px] leading-tight tabular-nums ${isNext ? 'font-semibold text-emerald-800 dark:text-emerald-300' : offered ? 'font-medium text-gray-900 dark:text-white/85' : 'text-gray-300 dark:text-white/20'}`}>
+                  {t}
                 </div>
+                {ap && <div className="text-[10px] text-gray-400 dark:text-white/35">{ap}</div>}
               </div>
             );
           })}
         </div>
+        {jumuah.length > 0 && (
+          <div className="mt-2 text-[13px] text-gray-600 dark:text-white/60">
+            <span className="font-medium text-gray-700 dark:text-white/75">Jumuah</span> {jumuah.map((j: any) => j.khutbah).join(' · ')}
+          </div>
+        )}
+        {change && (
+          <div className="mt-1.5 flex items-center gap-1.5 text-[13px] text-blue-700 dark:text-blue-400">
+            <Calendar className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>Coming up: {change}</span>
+          </div>
+        )}
       </div>
 
-      {/* Ramadan Program Status — show whenever program data exists */}
-      {(hasRamadanProgram || isRamadan) && (
-        <div className="px-4 pb-3">
+      {/* Ramadan program: only around Ramadan */}
+      {showRamadan && (
+        <div className="px-4 pt-3">
           {hasRamadanProgram && rp ? (
-            <div className="bg-purple-50/80 dark:bg-purple-950/20 border border-purple-200/50 dark:border-purple-800/20 rounded-xl p-2.5">
-              <div className="flex items-center gap-1.5 mb-2">
-                <Moon className="w-3 h-3 text-purple-600 dark:text-purple-400" />
-                <span className="text-[10px] uppercase tracking-widest text-purple-600/80 dark:text-purple-400/60 font-medium">Ramadan Program</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {rp.tarawih && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-purple-700 dark:text-purple-300 bg-purple-100/80 dark:bg-purple-800/25 px-2 py-0.5 rounded-full">
-                    <Rows3 className="w-2.5 h-2.5" />
-                    Tarawih{rp.tarawihRakat ? ` ${rp.tarawihRakat}R` : ''}{rp.tarawihTime ? ` · ${rp.tarawihTime}` : ''}
-                  </span>
-                )}
-                {rp.iftarProvided && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-800/25 px-2 py-0.5 rounded-full">
-                    <Utensils className="w-2.5 h-2.5" />
-                    Iftar{rp.iftarEveryNight ? ' nightly' : ''}
-                  </span>
-                )}
-                {rp.qiyam && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-indigo-700 dark:text-indigo-300 bg-indigo-100/80 dark:bg-indigo-800/25 px-2 py-0.5 rounded-full">
-                    <Star className="w-2.5 h-2.5" />
-                    Qiyam{rp.qiyamTime ? ` ${rp.qiyamTime}` : ''}
-                  </span>
-                )}
-                {rp.itikaf && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-teal-700 dark:text-teal-300 bg-teal-100/80 dark:bg-teal-800/25 px-2 py-0.5 rounded-full">
-                    <DoorClosed className="w-2.5 h-2.5" />
-                    I'tikaf
-                  </span>
-                )}
-                {rp.khatmQuran && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-800/25 px-2 py-0.5 rounded-full">
-                    <BookOpen className="w-2.5 h-2.5" />
-                    Khatm
-                  </span>
-                )}
-              </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+              <Moon className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+              {rp.tarawih && <span className="px-2 py-0.5 rounded-full bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-300">Tarawih{rp.tarawihTime ? ` ${rp.tarawihTime}` : ''}</span>}
+              {rp.iftarProvided && <span className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300">Iftar</span>}
+              {rp.qiyam && <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300">Qiyam</span>}
+              {rp.itikaf && <span className="px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300">I’tikaf</span>}
+              {rp.khatmQuran && <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">Khatm</span>}
             </div>
           ) : (
-            <button
-              onClick={onEdit}
-              className="w-full flex items-center gap-2.5 bg-amber-50/80 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-800/20 rounded-xl p-2.5 hover:bg-amber-100/80 dark:hover:bg-amber-950/30 transition-colors active:scale-[0.98]"
-            >
-              <div className="w-6 h-6 rounded-lg bg-amber-100 dark:bg-amber-800/30 flex items-center justify-center flex-shrink-0">
-                <Moon className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-              </div>
-              <div className="flex-1 min-w-0 text-left">
-                <div className="text-[12px] font-medium text-amber-800 dark:text-amber-300">Configure Ramadan program</div>
-                <div className="text-[11px] text-amber-600/70 dark:text-amber-400/50">Add tarawih, iftar & more for your community</div>
-              </div>
-              <ChevronRight className="w-3.5 h-3.5 text-amber-400 dark:text-amber-500/50 flex-shrink-0" />
+            <button onClick={onEdit} className="w-full flex items-center gap-2 rounded-xl bg-purple-50 dark:bg-purple-500/10 px-3 py-2 text-left text-[13px] text-purple-800 dark:text-purple-300 active:scale-[0.99]">
+              <Moon className="w-4 h-4 flex-shrink-0" />
+              <span className="flex-1">Add this year’s Ramadan program</span>
+              <ChevronRight className="w-4 h-4 flex-shrink-0 opacity-60" />
             </button>
           )}
         </div>
       )}
 
-      {/* Quick action row */}
-      <div className="border-t border-gray-100 dark:border-white/[0.06] flex">
+      {/* One clear action */}
+      <div className="p-4 pt-3">
         <button
           onClick={onEdit}
-          className="flex-1 flex items-center justify-center gap-2 py-3 text-sm text-gray-600 dark:text-white/60 hover:bg-gray-50 dark:hover:bg-white/[0.04] transition-colors active:scale-[0.98]"
+          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[14px] font-medium hover:bg-gray-800 dark:hover:bg-white/90 active:scale-[0.99] transition"
         >
-          <Edit2 className="w-3.5 h-3.5" />
-          <span>Edit Times</span>
-        </button>
-        <div className="w-px bg-gray-100 dark:bg-white/[0.06]" />
-        <button
-          onClick={onToggleUserVisibility}
-          disabled={isTogglingVisibility}
-          className={`flex-1 flex items-center justify-center gap-2 py-3 text-sm transition-colors active:scale-[0.98] disabled:opacity-50 ${
-            mosque.temporarilyHidden
-              ? 'text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950/10'
-              : 'text-gray-600 dark:text-white/60 hover:bg-gray-50 dark:hover:bg-white/[0.04]'
-          }`}
-        >
-          {isTogglingVisibility ? (
-            <Loader className="w-3.5 h-3.5 animate-spin" />
-          ) : mosque.temporarilyHidden ? (
-            <Eye className="w-3.5 h-3.5" />
-          ) : (
-            <EyeOff className="w-3.5 h-3.5" />
-          )}
-          <span>{isTogglingVisibility ? 'Saving…' : mosque.temporarilyHidden ? 'Show to Users' : 'Hide from Users'}</span>
-        </button>
-        <div className="w-px bg-gray-100 dark:bg-white/[0.06]" />
-        <button
-          onClick={() => {
-            const url = `${SITE_URL}?masjid=${mosque.id}`;
-            if (navigator.share) {
-              navigator.share({ title: mosque.name, text: `${mosque.name} — Iqama Times`, url }).catch(() => {});
-            } else {
-              navigator.clipboard.writeText(url);
-              setShareLabel('Copied!');
-              setTimeout(() => setShareLabel('Share'), 1500);
-            }
-          }}
-          className={`flex-1 flex items-center justify-center gap-2 py-3 text-sm transition-colors active:scale-[0.98] ${
-            shareLabel === 'Copied!'
-              ? 'text-emerald-600 dark:text-emerald-400'
-              : 'text-gray-600 dark:text-white/60 hover:bg-gray-50 dark:hover:bg-white/[0.04]'
-          }`}
-        >
-          {shareLabel === 'Copied!' ? (
-            <Check className="w-3.5 h-3.5" />
-          ) : (
-            <Share2 className="w-3.5 h-3.5" />
-          )}
-          <span>{shareLabel}</span>
+          <Edit2 className="w-4 h-4" /> Edit times &amp; events
         </button>
       </div>
     </div>
   );
-}
-
-// --- Khateeb Directory Types & Helpers ---
-
-interface Khateeb {
-  id: string;
-  name: string;
-  phone: string;
-  notes: string;
-}
-
-function loadKhateebsFromCache(): Khateeb[] {
-  try {
-    const stored = localStorage.getItem('community-khateebs');
-    return stored ? JSON.parse(stored) : [];
-  } catch {
-    return [];
-  }
-}
-
-function cacheKhateebs(khateebs: Khateeb[]) {
-  localStorage.setItem('community-khateebs', JSON.stringify(khateebs));
-}
-
-function formatPhoneForDisplay(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length === 10) {
-    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
-  }
-  if (digits.length === 11 && digits[0] === '1') {
-    return `+1 (${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
-  }
-  return phone;
-}
-
-/** Build an sms: URI with a pre-filled Jumuah khutbah invitation template */
-function buildKhateebSmsUri(phone: string, name: string): string {
-  const digits = phone.replace(/\D/g, '');
-  const firstName = name.split(' ')[0];
-  const nextFriday = new Date();
-  nextFriday.setDate(nextFriday.getDate() + ((5 - nextFriday.getDay() + 7) % 7 || 7));
-  const fridayStr = nextFriday.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const body = `Assalamu Alaykum ${firstName}, I hope you're doing well. Would you be available to give the khutbah this Friday (${fridayStr})? JazakAllahu Khairan.`;
-  // Use ?&body= for cross-platform compat (iOS uses &body, Android uses ?body)
-  return `sms:${digits}?&body=${encodeURIComponent(body)}`;
 }
 
 function EarlyAccessSection() {
@@ -662,285 +508,6 @@ function DeedsInterestSection() {
   );
 }
 
-function KhateebSection() {
-  const { accessToken } = useAuth();
-  const [khateebs, setKhateebs] = useState<Khateeb[]>(loadKhateebsFromCache);
-  const [isLoadingKhateebs, setIsLoadingKhateebs] = useState(false);
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [notes, setNotes] = useState('');
-
-  // Fetch from server on mount
-  useEffect(() => {
-    let cancelled = false;
-    const fetchKhateebs = async () => {
-      setIsLoadingKhateebs(true);
-      try {
-        const res = await fetch(`${API_URL}/khateebs`, {
-          headers: {
-            'apikey': publicAnonKey,
-            'Authorization': `Bearer ${publicAnonKey}`,
-          },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (!cancelled && Array.isArray(data.khateebs)) {
-            setKhateebs(data.khateebs);
-            cacheKhateebs(data.khateebs);
-          }
-        }
-      } catch (err) {
-        console.log('Failed to fetch khateebs from server, using cache:', err);
-      } finally {
-        if (!cancelled) setIsLoadingKhateebs(false);
-      }
-    };
-    fetchKhateebs();
-    return () => { cancelled = true; };
-  }, []);
-
-  const resetForm = useCallback(() => {
-    setName('');
-    setPhone('');
-    setNotes('');
-    setShowAddForm(false);
-    setEditingId(null);
-  }, []);
-
-  const handleSave = useCallback(async () => {
-    if (!name.trim() || !phone.trim()) return;
-    const token = accessToken || publicAnonKey;
-
-    if (editingId) {
-      // Update existing khateeb on server
-      try {
-        const res = await fetch(`${API_URL}/khateebs/${editingId}`, {
-          method: 'PUT',
-          headers: {
-            'apikey': publicAnonKey,
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ name: name.trim(), phone: phone.trim(), notes: notes.trim() }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setKhateebs(prev => {
-            const updated = prev.map(k => k.id === editingId ? data.khateeb : k);
-            cacheKhateebs(updated);
-            return updated;
-          });
-        }
-      } catch (err) {
-        console.error('Failed to update khateeb:', err);
-      }
-    } else {
-      // Create new khateeb on server
-      try {
-        const res = await fetch(`${API_URL}/khateebs`, {
-          method: 'POST',
-          headers: {
-            'apikey': publicAnonKey,
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ name: name.trim(), phone: phone.trim(), notes: notes.trim() }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setKhateebs(prev => {
-            const updated = [...prev, data.khateeb];
-            cacheKhateebs(updated);
-            return updated;
-          });
-        }
-      } catch (err) {
-        console.error('Failed to add khateeb:', err);
-      }
-    }
-    resetForm();
-  }, [name, phone, notes, editingId, resetForm, accessToken]);
-
-  const handleEdit = useCallback((k: Khateeb) => {
-    setEditingId(k.id);
-    setName(k.name);
-    setPhone(k.phone);
-    setNotes(k.notes);
-    setShowAddForm(true);
-  }, []);
-
-  const handleDelete = useCallback(async (id: string) => {
-    const token = accessToken || publicAnonKey;
-    // Optimistic removal from UI
-    setKhateebs(prev => {
-      const updated = prev.filter(k => k.id !== id);
-      cacheKhateebs(updated);
-      return updated;
-    });
-    try {
-      await fetch(`${API_URL}/khateebs/${id}`, {
-        method: 'DELETE',
-        headers: {
-          'apikey': publicAnonKey,
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-    } catch (err) {
-      console.error('Failed to delete khateeb from server:', err);
-    }
-  }, [accessToken]);
-
-  return (
-    <div>
-      <div className="flex items-center justify-between px-1 mb-3">
-        <div className="flex items-center gap-2">
-          <Mic className="w-4 h-4 text-gray-400 dark:text-white/30" />
-          <h3 className="text-sm font-medium text-gray-500 dark:text-white/40">Khateebs</h3>
-          {isLoadingKhateebs && (
-            <Loader className="w-3 h-3 text-gray-400 dark:text-white/25 animate-spin" />
-          )}
-          {khateebs.length > 0 && !isLoadingKhateebs && (
-            <span className="text-[11px] text-gray-400 dark:text-white/25">({khateebs.length})</span>
-          )}
-        </div>
-        {!showAddForm && (
-          <button
-            onClick={() => { resetForm(); setShowAddForm(true); }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] font-medium text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 rounded-lg transition-colors active:scale-95"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            Add
-          </button>
-        )}
-      </div>
-
-      {/* Add / Edit form */}
-      {showAddForm && (
-        <div className="bg-white dark:bg-[#1C1C1C] rounded-2xl border border-gray-200 dark:border-white/[0.1] p-4 mb-3">
-          <div className="space-y-3">
-            <div>
-              <label className="block text-[11px] font-medium text-gray-500 dark:text-white/40 uppercase tracking-wider mb-1">Name</label>
-              <input
-                type="text"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                placeholder="Sheikh Ahmad"
-                className="w-full px-3 py-2 bg-gray-50 dark:bg-white/[0.06] border border-gray-200 dark:border-white/[0.1] rounded-xl text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-white/25 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 dark:focus:border-emerald-400 transition-colors"
-                autoFocus
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-medium text-gray-500 dark:text-white/40 uppercase tracking-wider mb-1">Phone</label>
-              <input
-                type="tel"
-                value={phone}
-                onChange={e => setPhone(e.target.value)}
-                placeholder="(555) 123-4567"
-                className="w-full px-3 py-2 bg-gray-50 dark:bg-white/[0.06] border border-gray-200 dark:border-white/[0.1] rounded-xl text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-white/25 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 dark:focus:border-emerald-400 transition-colors"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-medium text-gray-500 dark:text-white/40 uppercase tracking-wider mb-1">Notes <span className="normal-case text-gray-400 dark:text-white/20">(optional)</span></label>
-              <input
-                type="text"
-                value={notes}
-                onChange={e => setNotes(e.target.value)}
-                placeholder="Arabic & English, prefers Fajr khutbahs"
-                className="w-full px-3 py-2 bg-gray-50 dark:bg-white/[0.06] border border-gray-200 dark:border-white/[0.1] rounded-xl text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-white/25 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 dark:focus:border-emerald-400 transition-colors"
-              />
-            </div>
-          </div>
-          <div className="flex items-center gap-2 mt-4">
-            <button
-              onClick={handleSave}
-              disabled={!name.trim() || !phone.trim()}
-              className="flex-1 px-4 py-2 bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-sm font-medium rounded-xl hover:bg-gray-800 dark:hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98] transition-all"
-            >
-              {editingId ? 'Update' : 'Add Khateeb'}
-            </button>
-            <button
-              onClick={resetForm}
-              className="px-4 py-2 text-sm text-gray-500 dark:text-white/50 hover:bg-gray-100 dark:hover:bg-white/[0.06] rounded-xl transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Khateeb list */}
-      {khateebs.length === 0 && !showAddForm ? (
-        <div className="bg-white dark:bg-[#1C1C1C] rounded-2xl border border-gray-200 dark:border-white/[0.1] p-6 text-center">
-          <Mic className="w-8 h-8 text-gray-300 dark:text-white/15 mx-auto mb-2" />
-          <p className="text-sm text-gray-500 dark:text-white/40 mb-1">No khateebs added yet</p>
-          <p className="text-xs text-gray-400 dark:text-white/25">Keep a list of community khateebs for quick Jumuah coordination</p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {khateebs.map(k => (
-            <div
-              key={k.id}
-              className="bg-white dark:bg-[#1C1C1C] rounded-2xl border border-gray-200 dark:border-white/[0.1] overflow-hidden"
-            >
-              <div className="p-4 flex items-center gap-3">
-                {/* Avatar */}
-                <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/30 flex items-center justify-center flex-shrink-0">
-                  <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-                    {k.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()}
-                  </span>
-                </div>
-
-                {/* Info */}
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-gray-900 dark:text-white truncate">{k.name}</div>
-                  <div className="text-xs text-gray-500 dark:text-white/40 tabular-nums">{formatPhoneForDisplay(k.phone)}</div>
-                  {k.notes && (
-                    <div className="text-[11px] text-gray-400 dark:text-white/25 mt-0.5 truncate">{k.notes}</div>
-                  )}
-                </div>
-
-                {/* Actions */}
-                <div className="flex items-center gap-1 flex-shrink-0">
-                  <a
-                    href={buildKhateebSmsUri(k.phone, k.name)}
-                    className="p-2 hover:bg-blue-50 dark:hover:bg-blue-950/20 rounded-lg transition-colors active:scale-95"
-                    aria-label={`Message ${k.name}`}
-                  >
-                    <MessageSquare className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  </a>
-                  <a
-                    href={`tel:${k.phone.replace(/\D/g, '')}`}
-                    className="p-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 rounded-lg transition-colors active:scale-95"
-                    aria-label={`Call ${k.name}`}
-                  >
-                    <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  </a>
-                  <button
-                    onClick={() => handleEdit(k)}
-                    className="p-2 hover:bg-gray-100 dark:hover:bg-white/[0.08] rounded-lg transition-colors active:scale-95"
-                    aria-label={`Edit ${k.name}`}
-                  >
-                    <Edit2 className="w-3.5 h-3.5 text-gray-400 dark:text-white/30" />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(k.id)}
-                    className="p-2 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-lg transition-colors active:scale-95"
-                    aria-label={`Remove ${k.name}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-gray-400 dark:text-white/30 hover:text-red-500 dark:hover:text-red-400" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function AdminDashboard({
   mosques,
   isLoading,
@@ -954,17 +521,9 @@ export function AdminDashboard({
 }: AdminDashboardProps) {
   const { accessToken } = useAuth();
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [dismissedSuggestions, setDismissedSuggestions] = useState<Set<string>>(() => {
-    try {
-      const stored = localStorage.getItem('admin-dismissed-suggestions');
-      return stored ? new Set(JSON.parse(stored)) : new Set();
-    } catch {
-      return new Set();
-    }
-  });
-  const [expandedSection, setExpandedSection] = useState<'urgent' | 'warning' | 'reports' | 'bugs' | 'requests' | null>(null);
-  const [autoExpandDone, setAutoExpandDone] = useState(false);
-  const [suggestionsLimit, setSuggestionsLimit] = useState(2);
+  const [expandedSection, setExpandedSection] = useState<'reports' | 'bugs' | 'requests' | null>(null);
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [showComparison, setShowComparison] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [hiddenMosqueIds, setHiddenMosqueIds] = useState<Set<string>>(() => {
     try {
@@ -1306,57 +865,11 @@ export function AdminDashboard({
   const hiddenMosques = useMemo(() => scopedMosques.filter(m => hiddenMosqueIds.has(m.id)), [scopedMosques, hiddenMosqueIds]);
   const userHiddenCount = useMemo(() => scopedMosques.filter(m => m.temporarilyHidden).length, [scopedMosques]);
 
-  // Generate suggestions for ALL scoped mosques (cross-masjid analysis needs the full set)
-  // but only display suggestions for visible ones
-  const suggestions = useMemo(() => generateAdminSuggestions(scopedMosques), [scopedMosques]);
-
-  const visibleSuggestions = suggestions.filter(s => {
-    // Filter out info/tips — only show actionable urgent + warning items
-    if (s.severity === 'info') return false;
-    // For merged suggestions, check if any of the merged IDs are dismissed
-    if (s.mergedIds) {
-      return !dismissedSuggestions.has(s.id) && !s.mergedIds.every(mid => dismissedSuggestions.has(mid));
-    }
-    return !dismissedSuggestions.has(s.id) && !hiddenMosqueIds.has(s.mosqueId);
-  });
-  const activeSummary = getSuggestionSummary(visibleSuggestions);
-
-  const dismissSuggestion = (suggestion: AdminSuggestion) => {
-    setDismissedSuggestions(prev => {
-      const next = new Set(prev);
-      next.add(suggestion.id);
-      // For consolidated suggestions, dismiss all underlying IDs too
-      if (suggestion.mergedIds) {
-        for (const mid of suggestion.mergedIds) next.add(mid);
-      }
-      localStorage.setItem('admin-dismissed-suggestions', JSON.stringify([...next]));
-      return next;
-    });
-  };
-
   const handleRefresh = async () => {
     setIsRefreshing(true);
     await onRefresh();
     setIsRefreshing(false);
   };
-
-  const groupedSuggestions = {
-    urgent: visibleSuggestions.filter(s => s.severity === 'urgent'),
-    warning: visibleSuggestions.filter(s => s.severity === 'warning'),
-    info: visibleSuggestions.filter(s => s.severity === 'info'),
-  };
-
-  // Auto-expand the first category that has items on initial load
-  useEffect(() => {
-    if (autoExpandDone) return;
-    if (groupedSuggestions.urgent.length > 0) {
-      setExpandedSection('urgent');
-      setAutoExpandDone(true);
-    } else if (groupedSuggestions.warning.length > 0) {
-      setExpandedSection('warning');
-      setAutoExpandDone(true);
-    }
-  }, [autoExpandDone, groupedSuggestions.urgent.length, groupedSuggestions.warning.length]);
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-[#111111]">
@@ -1426,203 +939,46 @@ export function AdminDashboard({
           </div>
         ) : (
         <>
-        {/* Health Overview Card */}
-        <motion.div {...stagger(0.03)} data-onboard="health" className="bg-white dark:bg-[#1C1C1C] rounded-2xl border border-gray-200 dark:border-white/[0.1] p-5">
-          <div className="flex items-center gap-3 mb-4">
-            <div className={`p-2 rounded-xl ${
-              activeSummary.urgent > 0 || totalActionNeeded > 0
-                ? 'bg-red-100 dark:bg-red-950/40' 
-                : activeSummary.warning > 0 
-                  ? 'bg-amber-100 dark:bg-amber-950/40' 
-                  : 'bg-emerald-100 dark:bg-emerald-950/40'
-            }`}>
-              {activeSummary.urgent > 0 || totalActionNeeded > 0 ? (
-                <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400" />
-              ) : activeSummary.warning > 0 ? (
-                <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-              ) : (
-                <CheckCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-              )}
-            </div>
-            <div>
-              <h2 className="font-medium text-gray-900 dark:text-white">
-                {activeSummary.urgent > 0 || totalActionNeeded > 0
-                  ? 'Action needed' 
-                  : activeSummary.warning > 0 
-                    ? 'A few things to review' 
-                    : 'Everything looks good'}
-              </h2>
-              <p className="text-sm text-gray-500 dark:text-white/50">
-                {(() => {
-                  const parts: string[] = [];
-                  if (activeSummary.total > 0) {
-                    parts.push(`${activeSummary.total} suggestion${activeSummary.total !== 1 ? 's' : ''}`);
-                  }
-                  if (correctionCounts.pending > 0) {
-                    parts.push(`${correctionCounts.pending} report${correctionCounts.pending !== 1 ? 's' : ''}`);
-                  }
-                  if (bugCounts.open > 0) {
-                    parts.push(`${bugCounts.open} bug${bugCounts.open !== 1 ? 's' : ''}`);
-                  }
-                  if (requestCountForBadge > 0) {
-                    parts.push(`${requestCountForBadge} request${requestCountForBadge !== 1 ? 's' : ''}`);
-                  }
-                  return parts.length > 0 ? parts.join(', ') : 'All masjid times are up to date';
-                })()}
-              </p>
-            </div>
+        {/* Inbox: community reports, bug reports and access requests. Hidden when there's nothing
+            to do (it stays mounted so the counts keep updating). */}
+        <motion.div {...stagger(0.03)} data-onboard="health" className={totalActionNeeded > 0 ? 'bg-white dark:bg-[#1C1C1C] rounded-2xl border border-gray-200 dark:border-white/[0.1] p-4' : 'hidden'}>
+          <div className="flex items-center gap-2 mb-3">
+            <Inbox className="w-4 h-4 text-gray-500 dark:text-white/50" />
+            <h2 className="text-[15px] font-semibold text-gray-900 dark:text-white">Needs your attention</h2>
           </div>
-
-          {/* Summary pills */}
-          {(activeSummary.total > 0 || totalActionNeeded > 0) && (
-            <div className="flex gap-2 flex-wrap">
-              {activeSummary.urgent > 0 && (
-                <button
-                  onClick={() => { setSuggestionsLimit(2); setExpandedSection(expandedSection === 'urgent' ? null : 'urgent'); }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors ${
-                    expandedSection === 'urgent' 
-                      ? 'bg-red-500 dark:bg-red-600 text-white border-transparent' 
-                      : 'bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/40'
-                  }`}
-                >
-                  <AlertTriangle className="w-3 h-3" />
-                  {activeSummary.urgent} urgent
-                </button>
-              )}
-              {activeSummary.warning > 0 && (
-                <button
-                  onClick={() => { setSuggestionsLimit(2); setExpandedSection(expandedSection === 'warning' ? null : 'warning'); }}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors ${
-                    expandedSection === 'warning' 
-                      ? 'bg-amber-500 dark:bg-amber-600 text-white border-transparent' 
-                      : 'bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-900/40'
-                  }`}
-                >
-                  <AlertCircle className="w-3 h-3" />
-                  {activeSummary.warning} attention
-                </button>
-              )}
-              {correctionCounts.pending > 0 && (
-                <button
-                  onClick={() => setExpandedSection(expandedSection === 'reports' ? null : 'reports')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors ${
-                    expandedSection === 'reports' 
-                      ? 'bg-amber-500 dark:bg-amber-600 text-white border-transparent' 
-                      : 'bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-900/40'
-                  }`}
-                >
-                  <Inbox className="w-3 h-3" />
-                  {correctionCounts.pending} report{correctionCounts.pending !== 1 ? 's' : ''}
-                </button>
-              )}
-              {bugCounts.open > 0 && (
-                <button
-                  onClick={() => setExpandedSection(expandedSection === 'bugs' ? null : 'bugs')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors ${
-                    expandedSection === 'bugs' 
-                      ? 'bg-red-500 dark:bg-red-600 text-white border-transparent' 
-                      : 'bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/40'
-                  }`}
-                >
-                  <AlertTriangle className="w-3 h-3" />
-                  {bugCounts.open} bug{bugCounts.open !== 1 ? 's' : ''}
-                </button>
-              )}
-              {isSuperAdmin && accessRequests.length > 0 && (
-                <button
-                  onClick={() => setExpandedSection(expandedSection === 'requests' ? null : 'requests')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border transition-colors ${
-                    expandedSection === 'requests' 
-                      ? 'bg-blue-500 dark:bg-blue-600 text-white border-transparent' 
-                      : 'bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900/40'
-                  }`}
-                >
-                  <UserPlus className="w-3 h-3" />
-                  {accessRequests.length} request{accessRequests.length !== 1 ? 's' : ''}
-                </button>
-              )}
-            </div>
-          )}
+          <div className="flex gap-2 flex-wrap">
+            {correctionCounts.pending > 0 && (
+              <button
+                onClick={() => setExpandedSection(expandedSection === 'reports' ? null : 'reports')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium border transition-colors ${expandedSection === 'reports' ? 'bg-amber-500 text-white border-transparent' : 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-900/40'}`}
+              >
+                <Inbox className="w-3.5 h-3.5" />
+                {correctionCounts.pending} time report{correctionCounts.pending !== 1 ? 's' : ''}
+              </button>
+            )}
+            {bugCounts.open > 0 && (
+              <button
+                onClick={() => setExpandedSection(expandedSection === 'bugs' ? null : 'bugs')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium border transition-colors ${expandedSection === 'bugs' ? 'bg-red-500 text-white border-transparent' : 'bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/40'}`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {bugCounts.open} bug report{bugCounts.open !== 1 ? 's' : ''}
+              </button>
+            )}
+            {isSuperAdmin && accessRequests.length > 0 && (
+              <button
+                onClick={() => setExpandedSection(expandedSection === 'requests' ? null : 'requests')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium border transition-colors ${expandedSection === 'requests' ? 'bg-blue-500 text-white border-transparent' : 'bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900/40'}`}
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {accessRequests.length} access request{accessRequests.length !== 1 ? 's' : ''}
+              </button>
+            )}
+          </div>
 
           {/* ── Expanded content rendered INSIDE the Health card ── */}
           {expandedSection && (
             <div className="mt-4 pt-4 border-t border-gray-100 dark:border-white/[0.06]">
-              {/* Suggestion cards (urgent / warning) */}
-              {(expandedSection === 'urgent' || expandedSection === 'warning') && groupedSuggestions[expandedSection].length > 0 && (() => {
-                const sectionItems = groupedSuggestions[expandedSection!];
-                const visibleItems = sectionItems.slice(0, suggestionsLimit);
-                const hasMore = sectionItems.length > suggestionsLimit;
-                const remaining = sectionItems.length - suggestionsLimit;
-
-                return (
-                <div data-onboard="suggestions" className="space-y-2.5 lg:grid lg:grid-cols-2 lg:gap-2.5 lg:space-y-0">
-                  {visibleItems.map(suggestion => (
-                    <div 
-                      key={suggestion.id} 
-                      className={`rounded-xl border overflow-hidden ${
-                        suggestion.severity === 'urgent' 
-                          ? 'bg-red-50/50 dark:bg-red-950/10 border-red-200/60 dark:border-red-900/20' 
-                          : suggestion.severity === 'warning' 
-                            ? 'bg-amber-50/50 dark:bg-amber-950/10 border-amber-200/60 dark:border-amber-900/20' 
-                            : 'bg-gray-50 dark:bg-white/[0.03] border-gray-200 dark:border-white/[0.06]'
-                      }`}
-                    >
-                      <div className="p-3.5">
-                        <div className="flex items-start gap-2.5">
-                          <SeverityIcon severity={suggestion.severity} />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-0.5">
-                              <span className="text-[13px] font-medium text-gray-900 dark:text-white">{suggestion.title}</span>
-                              <SeverityBadge severity={suggestion.severity} />
-                            </div>
-                            <p className="text-[12px] text-gray-500 dark:text-white/50 leading-relaxed">
-                              <span className="font-medium text-gray-700 dark:text-white/70">{suggestion.mosqueName}</span> — {suggestion.description}
-                            </p>
-                            {suggestion.suggestedTime && (
-                              <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/30 rounded-md">
-                                <Zap className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">Suggested: {suggestion.suggestedTime}</span>
-                              </div>
-                            )}
-                          </div>
-                          <button
-                            onClick={() => dismissSuggestion(suggestion)}
-                            className="p-1 hover:bg-white/60 dark:hover:bg-white/[0.08] rounded transition-colors flex-shrink-0"
-                            aria-label="Dismiss"
-                          >
-                            <X className="w-3.5 h-3.5 text-gray-400 dark:text-white/30" />
-                          </button>
-                        </div>
-                        {suggestion.actionLabel && (
-                          <div className="mt-2.5 ml-6">
-                            <button
-                              onClick={() => {
-                                const mosque = scopedMosques.find(m => m.id === suggestion.mosqueId);
-                                if (mosque) onEditMosque(mosque);
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 dark:bg-white text-white dark:text-gray-900 text-[12px] font-medium rounded-lg hover:bg-gray-800 dark:hover:bg-gray-100 active:scale-95 transition-all"
-                            >
-                              {suggestion.actionLabel}
-                              <ChevronRight className="w-3 h-3" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                  {hasMore && (
-                    <button
-                      onClick={() => setSuggestionsLimit(prev => prev + 5)}
-                      className="w-full lg:col-span-2 flex items-center justify-center gap-2 py-2 text-[12px] font-medium text-gray-500 dark:text-white/50 bg-gray-50 dark:bg-white/[0.03] border border-gray-200/60 dark:border-white/[0.06] rounded-xl hover:bg-gray-100 dark:hover:bg-white/[0.06] active:scale-[0.99] transition-all"
-                    >
-                      <ChevronDown className="w-3.5 h-3.5" />
-                      Show {Math.min(remaining, 5)} more of {remaining}
-                    </button>
-                  )}
-                </div>
-                );
-              })()}
-
               {/* Community Reports */}
               {expandedSection === 'reports' && (
                 <CorrectionInbox
@@ -1855,6 +1211,38 @@ export function AdminDashboard({
 
 
 
+        {/* Quick tools: square tiles */}
+        <motion.div {...stagger(0.16)}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <button
+              onClick={onAddJanaza}
+              className="aspect-square flex flex-col items-start justify-between p-4 rounded-2xl bg-white dark:bg-[#1C1C1C] border border-gray-200 dark:border-white/[0.1] text-left hover:border-purple-300 dark:hover:border-purple-500/40 active:scale-[0.98] transition"
+            >
+              <span className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-500/10"><Megaphone className="w-5 h-5 text-purple-600 dark:text-purple-400" /></span>
+              <span>
+                <span className="block text-[15px] font-semibold text-gray-900 dark:text-white">Announce janaza</span>
+                <span className="block mt-0.5 text-[12px] leading-snug text-gray-500 dark:text-white/45">Let the community know</span>
+              </span>
+            </button>
+            <button
+              onClick={() => setShowAnalytics((v) => !v)}
+              aria-expanded={showAnalytics}
+              className={`aspect-square flex flex-col items-start justify-between p-4 rounded-2xl border text-left active:scale-[0.98] transition ${showAnalytics ? 'bg-blue-50 dark:bg-blue-500/10 border-blue-300 dark:border-blue-500/40' : 'bg-white dark:bg-[#1C1C1C] border-gray-200 dark:border-white/[0.1] hover:border-blue-300 dark:hover:border-blue-500/40'}`}
+            >
+              <span className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-500/10"><BarChart3 className="w-5 h-5 text-blue-600 dark:text-blue-400" /></span>
+              <span>
+                <span className="block text-[15px] font-semibold text-gray-900 dark:text-white">Analytics</span>
+                <span className="block mt-0.5 text-[12px] leading-snug text-gray-500 dark:text-white/45">{showAnalytics ? 'Tap to close' : 'Visitors & top pages'}</span>
+              </span>
+            </button>
+          </div>
+          {showAnalytics && (
+            <div className="mt-3">
+              <AnalyticsSection accessToken={accessToken} defaultExpanded hideHeader />
+            </div>
+          )}
+        </motion.div>
+
         {/* Masjid List */}
         <motion.div {...stagger(0.15)}>
           <div className="flex items-center justify-between px-1 mb-3">
@@ -1910,14 +1298,10 @@ export function AdminDashboard({
               }
 
               return filteredMosques.map((mosque, idx) => {
-                const mosqueSuggestions = visibleSuggestions.filter(s => s.mosqueId === mosque.id);
-                const stabilityScore = getMosqueStabilityScore(mosque, suggestions);
                 return (
                   <motion.div key={mosque.id} {...stagger(0.12 + Math.min(idx * 0.04, 0.6))}>
                   <MosqueQuickCard
                     mosque={mosque}
-                    suggestions={mosqueSuggestions}
-                    stabilityScore={stabilityScore}
                     isFirst={idx === 0}
                     onEdit={() => onEditMosque(mosque)}
                     onHide={() => {
@@ -1987,22 +1371,35 @@ export function AdminDashboard({
           };
 
           const hasMultipleMethods = new Set(scopedMosques.map(m => m.calculationMethod || 'NorthAmerica')).size > 1;
+          const outlierCount = scopedMosques.reduce((n, m) => n + PRAYERS.filter(pr => {
+            const offered = !m.offeredPrayers || m.offeredPrayers.length === 0 || m.offeredPrayers.includes(pr);
+            return offered && getCellColor(pr, calcMap.get(m.id)![pr].iqama).label === 'outlier';
+          }).length, 0);
 
           return (
             <motion.div {...stagger(0.18)} data-onboard="comparison" className="bg-white dark:bg-[#1C1C1C] rounded-2xl border border-gray-200 dark:border-white/[0.1] overflow-hidden">
-              <div className="p-4 border-b border-gray-100 dark:border-white/[0.06]">
+              <button onClick={() => setShowComparison((v) => !v)} aria-expanded={showComparison} className={`w-full p-4 text-left ${showComparison ? 'border-b border-gray-100 dark:border-white/[0.06]' : ''}`}>
                 <div className="flex items-center gap-2">
                   <TrendingUp className="w-4 h-4 text-gray-500 dark:text-white/50" />
-                  <h3 className="text-sm font-medium text-gray-900 dark:text-white">Iqama Time Comparison</h3>
+                  <h3 className="text-[15px] font-semibold text-gray-900 dark:text-white">Compare iqama times</h3>
+                  <ChevronDown className={`w-4 h-4 ml-auto text-gray-400 dark:text-white/40 transition-transform ${showComparison ? 'rotate-180' : ''}`} />
                 </div>
-                <p className="text-[12px] text-gray-500 dark:text-white/40 mt-1">Color shows deviation from the group median for each prayer</p>
+                <p className="text-[13px] text-gray-500 dark:text-white/45 mt-1">
+                  {outlierCount > 0
+                    ? `${outlierCount} time${outlierCount !== 1 ? 's are' : ' is'} more than 15 min from the other masajid`
+                    : 'Your times line up with the other masajid'}
+                </p>
+              </button>
+              {showComparison && (<>
+              <div className="px-4 pt-3">
+                <p className="text-[12px] text-gray-500 dark:text-white/40">Color shows how far each time is from the middle (median) time for that prayer.</p>
                 {hasMultipleMethods && (
                   <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1.5">
                     Different adhan calculation methods in use — gaps may vary naturally
                   </p>
                 )}
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto mt-2">
                 <table className="w-full">
                   <thead>
                     <tr className="border-b border-gray-100 dark:border-white/[0.06]">
@@ -2079,6 +1476,7 @@ export function AdminDashboard({
                 </div>
                 <span className="text-[10px] text-gray-400 dark:text-white/25 ml-auto">vs. group median</span>
               </div>
+              </>)}
             </motion.div>
           );
         })()}
@@ -2138,48 +1536,6 @@ export function AdminDashboard({
             )}
           </motion.div>
         )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Volunteer Opportunities */}
-          <motion.div {...stagger(0.24)}>
-            <VolunteerAdminSection mosques={scopedMosques} />
-          </motion.div>
-
-          {/* Charity & Donations */}
-          <motion.div {...stagger(0.27)}>
-            <CharityAdminSection mosques={scopedMosques} />
-          </motion.div>
-
-          {/* Android Early Access */}
-          <motion.div {...stagger(0.30)}>
-            <DeedsInterestSection />
-
-            <EarlyAccessSection />
-          </motion.div>
-
-          {/* Khateeb Directory + Janaza */}
-          <motion.div {...stagger(0.33)}>
-            <KhateebSection />
-            <div className="mt-4 bg-white dark:bg-[#1C1C1C] rounded-2xl border border-gray-200 dark:border-white/[0.1] p-4">
-              <div className="flex items-start gap-3">
-                <div className="p-2 bg-purple-50 dark:bg-purple-950/30 rounded-xl flex-shrink-0 mt-0.5">
-                  <Megaphone className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-[13px] text-gray-700 dark:text-white/70 mb-1">Janaza Announcements</p>
-                  <p className="text-[12px] text-gray-400 dark:text-white/30 mb-3">Notify the community about an upcoming janaza prayer so they can attend.</p>
-                  <button
-                    onClick={onAddJanaza}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-800/30 rounded-xl hover:bg-purple-100 dark:hover:bg-purple-950/30 active:scale-95 transition-all"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Announce Janaza
-                  </button>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        </div>
 
         {/* Manage Scopes — super admin only */}
         {isSuperAdmin && (
@@ -2345,10 +1701,13 @@ export function AdminDashboard({
           </motion.div>
         )}
 
-        {/* Analytics — collapsed by default, loads on expand */}
-        <motion.div {...stagger(0.36)}>
-          <AnalyticsSection accessToken={accessToken} />
-        </motion.div>
+        {/* Sign-up lists — super admin only */}
+        {isSuperAdmin && (
+          <motion.div {...stagger(0.36)} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <DeedsInterestSection />
+            <EarlyAccessSection />
+          </motion.div>
+        )}
 
         {/* Footer spacing */}
         <div className="h-8" />

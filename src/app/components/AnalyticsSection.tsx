@@ -88,11 +88,11 @@ function CustomTooltip({ active, payload, label }: any) {
   );
 }
 
-export function AnalyticsSection({ accessToken }: { accessToken: string | null }) {
+export function AnalyticsSection({ accessToken, defaultExpanded = false, hideHeader = false }: { accessToken: string | null; defaultExpanded?: boolean; hideHeader?: boolean }) {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [hasFetched, setHasFetched] = useState(false);
 
   useEffect(() => {
@@ -193,7 +193,7 @@ export function AnalyticsSection({ accessToken }: { accessToken: string | null }
 
   return (
     <div>
-      <button
+      {!hideHeader && <button
         onClick={() => setExpanded(!expanded)}
         className="flex items-center gap-2 px-1 mb-3 w-full"
       >
@@ -206,7 +206,7 @@ export function AnalyticsSection({ accessToken }: { accessToken: string | null }
           </span>
         )}
         <ChevronDown className={`w-3.5 h-3.5 text-gray-400 dark:text-white/30 ml-auto transition-transform ${expanded ? 'rotate-180' : ''}`} />
-      </button>
+      </button>}
 
       {expanded && (
         <div className="space-y-3">
