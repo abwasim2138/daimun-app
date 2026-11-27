@@ -1,13 +1,18 @@
 /**
  * Janaza announcements from a masjid's public email archive.
  *
- * ISTABA announces every janaza by email through Mailchimp, whose archive
- * publishes a public RSS feed (the "RSS" link on every campaign page). Titles
- * follow a fixed pattern —
- *   "Salat-ul-Janaza for Sr. Nasima Talukdar, Today Friday 11/27/2026 after Asr Prayer @ 3:55 pm"
- * — so a strict match turns each one into a Daimun janaza: a masjid, an exact
- * time, and a short note. Anything that doesn't match exactly is skipped rather
- * than guessed, because a wrong time would be shown to the community.
+ * ISTABA and ICO announce every janaza by email through Mailchimp, whose
+ * archive publishes a public RSS feed (the "RSS" link on every campaign page).
+ * Each masjid writes its emails to a fixed pattern:
+ *   ISTABA, all in the title:
+ *     "Salat-ul-Janaza for Sr. Nasima Talukdar, Today Friday 11/27/2026 after Asr Prayer @ 3:55 pm"
+ *   ICO, date in the title, name and time in the body:
+ *     "Salatul Janazah (TOMORROW) after Dhuhr — 10/22/2026"
+ *     "…the passing of Sister Sofia Abid. She was 89 years old."
+ *     "…will take place tomorrow, Thursday, October 22th, after Salatul Dhuhr (1:45 PM) at ICO"
+ * A strict match turns each one into a Daimun janaza: a masjid, an exact time,
+ * and a short note. Anything that doesn't match exactly is skipped rather than
+ * guessed, because a wrong time would be shown to the community.
  *
  * Free of Deno and KV so it can be tested under Node against the live feed.
  */
@@ -51,14 +56,14 @@ export function toUtcIso(dateTime: unknown): string | null {
   return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
 }
 
-/** Is it inside one of the two daily checks (12:00 and 5:10 pm Tampa time, with a little slack for the scheduler)? */
+/** Is it inside one of the daily checks (12:00, 5:10 and 10:00 pm Tampa time, with a little slack for the scheduler)? */
 export function inCheckWindow(now: Date): boolean {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', { timeZone: TIMEZONE, hourCycle: 'h23', hour: 'numeric', minute: 'numeric' })
       .formatToParts(now).map((x) => [x.type, x.value]),
   );
   const m = +p.hour * 60 + +p.minute;
-  return (m >= 12 * 60 && m < 12 * 60 + 30) || (m >= 17 * 60 + 10 && m < 17 * 60 + 40);
+  return (m >= 12 * 60 && m < 12 * 60 + 30) || (m >= 17 * 60 + 10 && m < 17 * 60 + 40) || (m >= 22 * 60 && m < 22 * 60 + 30);
 }
 
 // ── The feed ─────────────────────────────────────────────────────────────
@@ -117,27 +122,64 @@ export interface Announcement {
   link: string;
 }
 
-const TITLE = new RegExp(
+/** What a masjid's email says, before it is checked and turned into a time. */
+interface Raw { name: string; date: string; prayer: string; time: string }
+
+// ISTABA: everything in the title.
+const ISTABA_TITLE = new RegExp(
   String.raw`Salat[-\s]*(?:ul|al)?[-\s]*Jana[zd]a[h]?\s+for\s+(?<name>.+?)\s*,?\s*(?:on\s+)?(?:Today\s+)?` +
   String.raw`(?:(?:Mon|Tues?|Wed(?:nes)?|Thu(?:rs)?|Fri|Sat(?:ur)?|Sun)[a-z]*,?\s*)?` +
   String.raw`(?<date>\d{1,2}/\d{1,2}/\d{2,4})\s+after\s+(?<prayer>[A-Za-z']+)\s+Prayer\s*@\s*(?<time>\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)`,
   'i',
 );
 
+// ICO: the date in the title; the name and the time in the body.
+const ICO_TITLE = /^Salat[-\s]*(?:ul|al)?[-\s]*Jana[zd]a[h]?\s*(?:\((?:TODAY|TOMORROW)\)\s*)?after\s+(?<prayer>[A-Za-z'’]+)\s*[—–-]+\s*(?<date>\d{1,2}\/\d{1,2}\/\d{2,4})$/i;
+const ICO_NAME = /passing of\s+(?:our\s+(?:dear\s+|beloved\s+)?)?(?<honorific>(?:Brother|Sister|Br\.|Sr\.|Dr\.|Imam|Sh(?:aykh|eikh)\.?)\s+)?(?<name>[A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*){0,5}?)(?=\s*(?:[.,;]|\s+(?:at|from|who|aged?|of|on|in)\b|$))/m;
+const ICO_WHEN = /take place\s+(?:today|tomorrow)?[,\s]*(?:[A-Z][a-z]+day,?\s*)?(?<month>[A-Z][a-z]+)\s+(?<day>\d{1,2})(?:st|nd|rd|th)?,?\s+after\s+(?:Salat(?:ul|-ul|\s+al)?\s+)?(?<prayer>[A-Za-z'’]+)\s*\((?<time>\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)\)/i;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const samePrayer = (a: string, b: string) => a.toLowerCase().replace(/[^a-z]/g, '').slice(0, 4) === b.toLowerCase().replace(/[^a-z]/g, '').slice(0, 4);
+
+function readRaw(item: FeedItem): Raw | null {
+  const a = ISTABA_TITLE.exec(item.title)?.groups;
+  if (a) return { name: a.name.replace(/[\s,]+$/, '').trim(), date: a.date, prayer: a.prayer, time: a.time };
+
+  const t = ICO_TITLE.exec(item.title)?.groups;
+  if (!t) return null;
+  const n = ICO_NAME.exec(item.body)?.groups, w = ICO_WHEN.exec(item.body)?.groups;
+  if (!n || !w) return null;
+  // The body must agree with the title, or neither is trusted.
+  const [mo, da] = t.date.split('/').map(Number);
+  if (MONTHS.indexOf(w.month.slice(0, 3).toLowerCase()) + 1 !== mo || +w.day !== da || !samePrayer(w.prayer, t.prayer)) return null;
+  const honorific = (n.honorific ?? '').trim().replace(/^Brother$/i, 'Br.').replace(/^Sister$/i, 'Sr.');
+  return { name: `${honorific} ${n.name}`.trim(), date: t.date, prayer: t.prayer, time: w.time };
+}
+
 const slug = (name: string) =>
-  name.toLowerCase().replace(/\b(?:br|sr|brother|sister|dr|mr|mrs|ms|baby|girl|boy)\b\.?/g, ' ').replace(/[^a-z]+/g, '');
+  name.toLowerCase().replace(/\b(?:br|sr|brother|sister|dr|mr|mrs|ms|imam|shaykh|sheikh|baby|girl|boy)\b\.?/g, ' ').replace(/[^a-z]+/g, '');
 
 const titleCase = (s: string) => s.replace(/\bPm\b/g, 'PM').replace(/\bAm\b/g, 'AM');
 
+/** "Burial at ISTABA Muslim Cemetery at 4:15 PM", or "Burial at ICO's Muslim Cemetery, 5264 Ingram Road Apopka, FL 32703". */
+function burialFrom(body: string): string | null {
+  const lines = body.split('\n');
+  const i = lines.findIndex((l) => /^burial\b/i.test(l));
+  if (i < 0) return null;
+  let line = lines[i].replace(/\s*Your Du'?as will be appreciated!?/i, '').replace(/^Burial will be at\b/i, 'Burial at').trim();
+  const next = lines[i + 1] ?? '';
+  if (/:$/.test(line) && next.length < 80 && /\d/.test(next) && /\b(?:FL|Florida)\b/.test(next)) line = `${line.slice(0, -1)}, ${next}`;
+  return titleCase(line.replace(/[.:\s]+$/, '')).slice(0, 110);
+}
+
 export function parseAnnouncement(item: FeedItem, mosqueId: string): Announcement | null {
-  const m = TITLE.exec(item.title);
-  if (!m?.groups) return null;
-  const name = m.groups.name.replace(/[\s,]+$/, '').trim();
+  const r = readRaw(item);
+  if (!r) return null;
+  const name = r.name;
   if (!name || name.length > 80) return null;
 
-  let [mo, da, yr] = m.groups.date.split('/').map(Number);
+  let [mo, da, yr] = r.date.split('/').map(Number);
   if (yr < 100) yr += 2000;
-  const t = m.groups.time.toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])/);
+  const t = r.time.toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])/);
   if (!t) return null;
   const h12 = +t[1], min = +(t[2] ?? 0);
   if (h12 < 1 || h12 > 12 || min > 59 || mo < 1 || mo > 12 || da < 1 || da > 31) return null;
@@ -148,17 +190,13 @@ export function parseAnnouncement(item: FeedItem, mosqueId: string): Announcemen
   const at = easternToUtc(day, `${hh}:${String(min).padStart(2, '0')}`);
   if (!at) return null;
 
-  // "Burial at ISTABA Muslim Cemetery at 4:15 Pm" — keep the first such line, short and tidy.
-  const burialLine = item.body.split('\n').find((l) => /^burial\b/i.test(l));
-  const burial = burialLine ? titleCase(burialLine.replace(/\s*Your Du'?as will be appreciated!?/i, '').replace(/[.\s]+$/, '')).slice(0, 110) : null;
-
   return {
     key: `${mosqueId}:${day}:${slug(name)}`,
     name,
     at: at.toISOString(),
-    prayer: m.groups.prayer.replace(/^jum+a[h]?$/i, 'Jumuah'),
+    prayer: r.prayer.replace(/^jum+u?['’]?a+h?$/i, 'Jumuah'),
     clock: `${h12}:${String(min).padStart(2, '0')} ${t[3] === 'p' ? 'PM' : 'AM'}`,
-    burial,
+    burial: burialFrom(item.body),
     link: item.link,
   };
 }

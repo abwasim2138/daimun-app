@@ -675,7 +675,7 @@ app.put('/janazas/:id', requireAuth, async (c) => {
 
 // ── Janaza announcements from a masjid's email archive ───────────────────────
 // A masjid that emails its janaza notices through Mailchimp has a public RSS feed
-// of them. Twice a day (12:00 and 5:10 pm Tampa time) each opted-in masjid's feed
+// of them. Three times a day (12:00, 5:10 and 10:00 pm Tampa time) each opted-in masjid's feed
 // is read and every notice that matches the usual pattern exactly becomes a janaza.
 // See janazasync.ts. Opt in with mosque.janazaSync = { enabled, feedUrl }.
 
@@ -711,11 +711,11 @@ async function runJanazaSync(mosque: any, now: Date, dry: boolean) {
 
 app.post('/janazasync/run', async (c) => {
   // Called by the scheduler with the public key, so it is guarded rather than secret: it only runs
-  // inside the two daily check times (12:00 and 5:10 pm Tampa time, whatever the UTC offset is) and at
+  // inside the daily check times (12:00, 5:10 and 10:00 pm Tampa time, whatever the UTC offset is) and at
   // most once per ten minutes, and it only ever reads the feeds of masjids that opted in.
   const dry = false;
   const now = new Date();
-  if (!inCheckWindow(now)) return c.json({ skipped: true, reason: 'Not one of the two daily check times' });
+  if (!inCheckWindow(now)) return c.json({ skipped: true, reason: 'Not one of the daily check times' });
   const last: any = await kv.get('janazasync-lastrun');
   if (last?.at && now.getTime() - Date.parse(last.at) < 10 * 60_000) return c.json({ skipped: true, reason: 'Ran less than 10 minutes ago' });
   await kv.set('janazasync-lastrun', { at: now.toISOString() });
