@@ -6,6 +6,7 @@ import {
   SYNC_TAG, SyncError, TIMEZONE, applyPlan, cleanIgnore, fetchSchedule, findSource, planSync, shortDate, sourceUrl, todayIn,
   type TimeSource,
 } from './timesync.ts';
+import { allowedFeedUrl, inCheckWindow, parseFeed, planJanazas, toUtcIso } from './janazasync.ts';
 console.log('[BOOT] Imports resolved, v73-reset-flow', Date.now());
 
 const PREFIX = '/server';
@@ -586,7 +587,9 @@ app.get('/janazas', async (c) => {
     const deletePromises: Promise<void>[] = [];
 
     for (const janaza of (janazas || [])) {
-      if (janaza.dateTime && new Date(janaza.dateTime).getTime() < now) {
+      // Older entries (from the web form) were saved with no timezone — that means Tampa time, not UTC.
+      const endsAt = janaza.dateTime ? new Date(toUtcIso(janaza.dateTime) ?? janaza.dateTime).getTime() : NaN;
+      if (janaza.dateTime && endsAt < now) {
         // Janaza time has passed — delete it
         deletePromises.push(kv.del(`janaza:${janaza.id}`));
         console.log(`[JANAZA] Auto-deleted expired janaza ${janaza.id} (was ${janaza.dateTime})`);
@@ -607,8 +610,12 @@ app.get('/janazas', async (c) => {
 app.post('/janazas', requireAuth, async (c) => {
   try {
     const body = await c.req.json();
-    const { mosqueId, dateTime, notes } = body;
-    if (!mosqueId || !dateTime) return c.json({ error: 'Mosque ID and date/time are required' }, 400);
+    const { mosqueId, notes } = body;
+    if (!mosqueId || !body.dateTime) return c.json({ error: 'Mosque ID and date/time are required' }, 400);
+    // The web form sends Tampa time with no timezone. Store it as UTC with a "Z": the server's own
+    // expiry check and the iOS/Android apps all read it correctly that way.
+    const dateTime = toUtcIso(body.dateTime);
+    if (!dateTime) return c.json({ error: 'That date and time is not valid' }, 400);
     const denied = await mosqueAccessDenied(c, mosqueId);
     if (denied) return denied;
     const janazaId = `janaza-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -640,8 +647,10 @@ app.delete('/janazas/:id', requireAuth, async (c) => {
 app.put('/janazas/:id', requireAuth, async (c) => {
   try {
     const id = c.req.param('id');
-    const { mosqueId, dateTime, notes } = await c.req.json();
-    if (!mosqueId || !dateTime) return c.json({ error: 'Missing required fields' }, 400);
+    const { mosqueId, dateTime: rawDateTime, notes } = await c.req.json();
+    if (!mosqueId || !rawDateTime) return c.json({ error: 'Missing required fields' }, 400);
+    const dateTime = toUtcIso(rawDateTime);
+    if (!dateTime) return c.json({ error: 'That date and time is not valid' }, 400);
     // Must be allowed to use the masjid it is being (re)assigned to, and to the one it is on now.
     const denied = await mosqueAccessDenied(c, mosqueId);
     if (denied) return denied;
@@ -662,6 +671,72 @@ app.put('/janazas/:id', requireAuth, async (c) => {
     console.log(`Error updating janaza: ${error}`);
     return c.json({ error: 'Failed to update janaza', details: String(error) }, 500);
   }
+});
+
+// ── Janaza announcements from a masjid's email archive ───────────────────────
+// A masjid that emails its janaza notices through Mailchimp has a public RSS feed
+// of them. Twice a day (12:00 and 5:10 pm Tampa time) each opted-in masjid's feed
+// is read and every notice that matches the usual pattern exactly becomes a janaza.
+// See janazasync.ts. Opt in with mosque.janazaSync = { enabled, feedUrl }.
+
+async function runJanazaSync(mosque: any, now: Date, dry: boolean) {
+  const cfg = mosque.janazaSync;
+  const res = await fetch(cfg.feedUrl, {
+    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; DaimunBot/1.0; +https://daimun.app)', Accept: 'application/rss+xml' },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`The announcement feed returned HTTP ${res.status}`);
+  const items = parseFeed(await res.text());
+  if (!items.length) throw new Error('The announcement feed had no entries');
+
+  const existing: Record<string, any> = {};
+  for (const j of (await kv.getByPrefix('janaza:')) || []) existing[j.id] = j;
+  const seen = new Set(((await kv.getByPrefix(`janazasync-seen:${mosque.id}:`)) || []).map((r: any) => r.key));
+
+  const plan = planJanazas(items, mosque.id, now, existing, seen);
+  if (!dry) {
+    for (const c of plan.create) {
+      await kv.set(`janaza:${c.id}`, {
+        id: c.id, mosqueId: c.mosqueId, dateTime: c.dateTime, notes: c.notes,
+        createdAt: now.toISOString(), source: 'janazasync', sourceLink: c.link,
+      });
+      await kv.set(`janazasync-seen:${c.key}`, { key: c.key, janazaId: c.id, at: now.toISOString() });
+    }
+    for (const u of plan.update) {
+      await kv.set(`janaza:${u.id}`, { ...existing[u.id], dateTime: u.dateTime, notes: u.notes, updatedAt: now.toISOString() });
+    }
+  }
+  return plan;
+}
+
+app.post('/janazasync/run', async (c) => {
+  // Called by the scheduler with the public key, so it is guarded rather than secret: it only runs
+  // inside the two daily check times (12:00 and 5:10 pm Tampa time, whatever the UTC offset is) and at
+  // most once per ten minutes, and it only ever reads the feeds of masjids that opted in.
+  const dry = false;
+  const now = new Date();
+  if (!inCheckWindow(now)) return c.json({ skipped: true, reason: 'Not one of the two daily check times' });
+  const last: any = await kv.get('janazasync-lastrun');
+  if (last?.at && now.getTime() - Date.parse(last.at) < 10 * 60_000) return c.json({ skipped: true, reason: 'Ran less than 10 minutes ago' });
+  await kv.set('janazasync-lastrun', { at: now.toISOString() });
+
+  const mosques = (await kv.getByPrefix('mosque:')) || [];
+  const enabled = mosques.filter((m: any) => m?.janazaSync?.enabled && allowedFeedUrl(m.janazaSync.feedUrl));
+  const results: Record<string, any> = {};
+  for (const m of enabled) {
+    try {
+      const plan = await runJanazaSync(m, now, dry);
+      results[m.id] = {
+        ok: true, dry, considered: plan.considered, created: plan.create.map((x) => ({ id: x.id, dateTime: x.dateTime, notes: x.notes })),
+        updated: plan.update.length, skipped: plan.skipped,
+      };
+    } catch (err) {
+      results[m.id] = { ok: false, error: String(err) };
+    }
+    if (!dry) await kv.set(`janazasync-status:${m.id}`, { ...results[m.id], checkedAt: now.toISOString() });
+  }
+  console.log('[janazasync]', JSON.stringify(Object.fromEntries(Object.entries(results).map(([k, v]: any) => [k, v.ok ? { created: v.created.length, updated: v.updated, skipped: v.skipped.length } : v.error]))));
+  return c.json({ ran: enabled.length, results });
 });
 
 // ══════════════════════════════════════════════════════════════════════════════
