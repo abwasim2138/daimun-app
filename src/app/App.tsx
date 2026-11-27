@@ -1936,7 +1936,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
           (info cards, janaza alerts, loading/empty/error states, Load More) stays a
           full-row, 2xl-wide centered block, exactly as in the single-column layout.
           Cards opt in to a grid cell with data-mosque-card. */}
-      <div className="max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto px-5 space-y-4 pb-8 relative z-[1] lg:space-y-0 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-4 lg:items-stretch lg:[&>:not([data-mosque-card])]:col-span-full lg:[&>:not([data-mosque-card])]:w-full lg:[&>:not([data-mosque-card])]:max-w-2xl lg:[&>:not([data-mosque-card])]:mx-auto">
+      <div className="max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto px-5 space-y-4 pb-8 lg:pt-8 relative z-[1] lg:space-y-0 lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-4 lg:items-stretch lg:[&>:not([data-mosque-card])]:col-span-full lg:[&>:not([data-mosque-card])]:w-full lg:[&>:not([data-mosque-card])]:max-w-2xl lg:[&>:not([data-mosque-card])]:mx-auto">
         {/* Motivation Card - Jumuah Ayat */}
         {shouldShowJumuahCard && (
           <a
