@@ -7,6 +7,7 @@ import {
   type TimeSource,
 } from './timesync.ts';
 import { allowedFeedUrl, inCheckWindow, parseFeed, planJanazas, toUtcIso } from './janazasync.ts';
+import { eventsUrl, parseTmaEvents, planEvents } from './eventsync.ts';
 console.log('[BOOT] Imports resolved, v73-reset-flow', Date.now());
 
 const PREFIX = '/server';
@@ -340,8 +341,53 @@ app.post('/timesync/run', async (c) => {
     results[m.id] = { ok: s.ok, message: s.message, updatedNow: s.updatedNow?.length ?? 0, upcoming: s.upcoming?.length ?? 0 };
   }
   console.log('[timesync] run', JSON.stringify(results));
-  return c.json({ ran: enabled.length, results });
+
+  // Events ride along on the same twice-daily run
+  const events: Record<string, any> = {};
+  for (const m of mosques.filter((m: any) => m?.eventSync?.enabled && m.eventSync.source?.id)) {
+    events[m.id] = await runEventSync(m.id);
+  }
+  if (Object.keys(events).length) console.log('[eventsync] run', JSON.stringify(events));
+  return c.json({ ran: enabled.length, results, events });
 });
+
+// ── Automatic events (themasjidapp) ─────────────────────────────────────────
+// The masjid's own event list on themasjidapp → its Daimun events. Admin-entered
+// events are never touched and anything overlapping them is left out (eventsync.ts).
+// What the sync wrote and what admins deleted live in their own KV row, so an
+// admin's save of the whole masjid can never wind that memory back.
+
+/** Sync one masjid's events and record the outcome. Never throws. */
+async function runEventSync(id: string): Promise<any> {
+  const today = todayIn(TIMEZONE);
+  let status: any;
+  try {
+    const before: any = await kv.get(`mosque:${id}`);
+    const sourceId = before?.eventSync?.source?.id;
+    if (!sourceId) throw new Error('No source is set for this masjid.');
+    const res = await fetch(eventsUrl(String(sourceId)), {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; DaimunBot/1.0; +https://daimun.app)' },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) throw new Error(`themasjidapp answered ${res.status}`);
+    const source = parseTmaEvents(await res.text());
+    const prev: any = (await kv.get(`eventsync-state:${id}`)) || {};
+    // Re-read just before writing: the iqama sync may have saved this masjid a moment ago
+    const mosque: any = await kv.get(`mosque:${id}`);
+    const plan = planEvents(mosque.events || [], source, today, prev);
+    if (plan.changed) {
+      // Deliberately not touching updatedAt: that drives the "Updated" label for prayer times
+      await kv.set(`mosque:${id}`, { ...mosque, events: plan.events });
+    }
+    await kv.set(`eventsync-state:${id}`, plan.state);
+    status = { ok: true, sourceEvents: source.length, added: plan.added, updated: plan.updated, removed: plan.removed, overlapping: plan.overlapping };
+  } catch (err) {
+    status = { ok: false, message: String((err as Error)?.message ?? err) };
+  }
+  status = { ...status, checkedAt: new Date().toISOString() };
+  await kv.set(`eventsync-status:${id}`, status);
+  return status;
+}
 
 app.get('/mosques/:id/timesync', requireAuth, requireMosqueAccess('id'), async (c) => {
   const id = c.req.param('id');
