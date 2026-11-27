@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, startTransition, Suspense } from 'react';
-import { MapPin, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Megaphone, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Table2 } from 'lucide-react';
+import { MapPin, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Megaphone, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Table2, Rows3, Disc3 } from 'lucide-react';
 import { projectId, publicAnonKey } from './utils/supabase/info';
 import { API_URL, SITE_URL } from './utils/api';
 import { navigate, parseRoute } from './utils/router';
@@ -19,6 +19,7 @@ import { APP_ICON_DATA_URL as appIcon } from './components/appIconData';
 import { MosqueDetailModal } from './components/MosqueDetailModal';
 import { SearchBar } from './components/SearchBar';
 import { SmartSearchCard, isInformationalSearch } from './components/SmartSearchCard';
+import { MasjidWheelView } from './components/MasjidWheelView';
 import { ThemeProvider } from './components/ThemeProvider';
 import { UpcomingPrayerCard } from './components/UpcomingPrayerCard';
 import { RamadanCountdown } from './components/RamadanCountdown';
@@ -434,6 +435,16 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
   // Location permission state
   const [locationDenied, setLocationDenied] = useState(false);
+  // Experimental mobile wheel view (Beta). Mobile/tablet only; desktop always shows the card grid.
+  const [listView, setListView] = useState<'list' | 'wheel'>(() => {
+    try { return localStorage.getItem('daimun-list-view') === 'wheel' ? 'wheel' : 'list'; } catch { return 'list'; }
+  });
+  const changeListView = (v: 'list' | 'wheel') => {
+    setListView(v);
+    try { localStorage.setItem('daimun-list-view', v); } catch { /* private mode */ }
+  };
+  const isWheel = listView === 'wheel';
+
   const [locationCardDismissed, setLocationCardDismissed] = useState(() => {
     return localStorage.getItem('daimun-location-card-dismissed') === 'true';
   });
@@ -2162,6 +2173,44 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
                 </div>
 
+                {/* List / Wheel (Beta) switch — mobile & tablet only */}
+                <div className="lg:hidden flex items-center justify-between pt-1">
+                  <span className="text-[13px] text-gray-500 dark:text-white/45">
+                    {filteredMosques.length} masajid
+                  </span>
+                  <div className="inline-flex p-0.5 rounded-full bg-gray-200/70 dark:bg-white/[0.08]" role="group" aria-label="Masjid list layout">
+                    <button
+                      onClick={() => changeListView('list')}
+                      aria-pressed={!isWheel}
+                      className={`flex items-center gap-1 px-3 py-1 rounded-full text-[12px] transition-colors ${!isWheel ? 'bg-white dark:bg-white/20 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-white/50'}`}
+                    >
+                      <Rows3 className="w-3.5 h-3.5" />
+                      List
+                    </button>
+                    <button
+                      onClick={() => changeListView('wheel')}
+                      aria-pressed={isWheel}
+                      className={`flex items-center gap-1 px-3 py-1 rounded-full text-[12px] transition-colors ${isWheel ? 'bg-white dark:bg-white/20 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-white/50'}`}
+                    >
+                      <Disc3 className="w-3.5 h-3.5" />
+                      Wheel
+                      <span className="text-[9px] uppercase tracking-wider px-1 rounded bg-amber-400/25 text-amber-700 dark:text-amber-300">Beta</span>
+                    </button>
+                  </div>
+                </div>
+
+                {isWheel && (
+                  <div className="lg:hidden">
+                    <MasjidWheelView
+                      mosques={filteredMosques}
+                      favorites={favorites}
+                      userLocation={userLocation}
+                      calculateDistance={calculateDistance}
+                      onDetail={handleMosqueDetail}
+                    />
+                  </div>
+                )}
+
                 {displayedMosques.map((mosque, index) => {
                   const distance = userLocation
                     ? calculateDistance(userLocation.lat, userLocation.lng, mosque.latitude, mosque.longitude)
@@ -2171,7 +2220,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                     <div
                       key={mosque.id}
                       data-mosque-card
-                      className={`lg:flex ${!hasAnimatedRef.current ? 'animate-card-enter' : ''}`}
+                      className={`${isWheel ? 'hidden' : ''} lg:flex ${!hasAnimatedRef.current ? 'animate-card-enter' : ''}`}
                       style={!hasAnimatedRef.current ? { animationDelay: `${Math.min(240 + index * 40, 800)}ms` } : undefined}
                     >
                       <MosqueCard
@@ -2193,7 +2242,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
                 {/* Load More Button */}
                 {displayCount < filteredMosques.length && (
-                  <div className="text-center pt-6">
+                  <div className={`text-center pt-6 ${isWheel ? 'hidden lg:block' : ''}`}>
                     <button
                       onClick={() => setDisplayCount(prev => Math.min(prev + ITEMS_PER_PAGE, filteredMosques.length))}
                       className="px-6 py-3 bg-white dark:bg-white/10 hover:bg-gray-50 dark:hover:bg-white/15 border border-gray-200 dark:border-white/[0.1] rounded-xl text-gray-900 dark:text-white font-medium transition-all hover:shadow-md"
