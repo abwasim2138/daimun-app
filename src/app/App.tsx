@@ -20,6 +20,7 @@ import { MosqueDetailModal } from './components/MosqueDetailModal';
 import { SearchBar } from './components/SearchBar';
 import { SmartSearchCard, isInformationalSearch } from './components/SmartSearchCard';
 import { MasjidWheelView } from './components/MasjidWheelView';
+import { useSmartRecents, withRecentsFirst } from './utils/useSmartRecents';
 import { ThemeProvider } from './components/ThemeProvider';
 import { UpcomingPrayerCard } from './components/UpcomingPrayerCard';
 import { RamadanCountdown } from './components/RamadanCountdown';
@@ -224,6 +225,19 @@ export interface Mosque {
   offeredPrayers?: ('fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha')[]; // Which daily prayers the masjid holds — defaults to all five if omitted
   temporarilyHidden?: boolean; // Admin can temporarily hide from users while data is stale/being updated
   logoSvg?: string; // SVG markup for the masjid's logo (traced from uploaded image by admin)
+}
+
+/** How to turn location back on for this site, in the visitor's own browser */
+function locationSettingsHelp(): string {
+  const ua = navigator.userAgent;
+  const iOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const otherBrowser = /CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  if (iOS && !otherBrowser)
+    return 'Tap the page settings button (aA) in the address bar → Website Settings → Location → Allow, then tap Try again. If Location isn\'t listed, turn on Settings → Privacy & Security → Location Services → Safari Websites.';
+  if (iOS) return 'Open the Settings app → your browser → Location → While Using the App, then reload this page.';
+  if (/Safari/.test(ua) && !/Chrome|Chromium|Edg|Android/.test(ua))
+    return 'In Safari, open Settings → Websites → Location and set daimun.app to Allow, then reload this page.';
+  return 'Tap the icon at the left of the address bar → Permissions (or Site settings) → Location → Allow, then reload this page.';
 }
 
 export default function App() {
@@ -435,9 +449,12 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
   // Location permission state
   const [locationDenied, setLocationDenied] = useState(false);
+  // The browser refused without asking (the visitor said no before): only its settings can undo that
+  const [locationBlocked, setLocationBlocked] = useState(false);
   // Experimental mobile wheel view (Beta). Mobile/tablet only; desktop always shows the card grid.
   const [listView, setListView] = useState<'list' | 'wheel'>(() => {
-    try { return localStorage.getItem('daimun-list-view') === 'wheel' ? 'wheel' : 'list'; } catch { return 'list'; }
+    // The wheel is the default for now; anyone who has picked List keeps it.
+    try { return localStorage.getItem('daimun-list-view') === 'list' ? 'list' : 'wheel'; } catch { return 'wheel'; }
   });
   const changeListView = (v: 'list' | 'wheel') => {
     setListView(v);
@@ -1058,21 +1075,11 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         (error) => {
           setLocationDenied(true);
           if (error.code === error.PERMISSION_DENIED) {
-            // Only toast if the browser truly blocked it (won't re-prompt natively)
-            if (navigator.permissions && navigator.permissions.query) {
-              navigator.permissions.query({ name: 'geolocation' as PermissionName }).then((result) => {
-                if (result.state === 'denied') {
-                  toast.error('Location blocked', { description: 'Enable location for this site in your browser settings.' });
-                }
-                // 'prompt' = browser will re-prompt next time, stay silent
-              }).catch(() => {
-                // Permissions API unsupported (Safari) — won't re-prompt this session
-                toast.error('Location blocked', { description: 'Reload the page and tap "Allow" when prompted.' });
-              });
-            } else {
-              // Safari fallback
-              toast.error('Location blocked', { description: 'Reload the page and tap "Allow" when prompted.' });
-            }
+            // A page can't show the prompt again once someone has said no (Safari remembers it,
+            // and often still reports "prompt" to the Permissions API), so always say how to undo it.
+            setLocationBlocked(true);
+            setLocationCardDismissed(false);
+            toast.error('Location is turned off for Daimun', { description: locationSettingsHelp(), duration: 10000 });
           } else if (error.code === error.POSITION_UNAVAILABLE) {
             toast.error('Location unavailable', { description: 'Check your device location settings and try again.' });
           } else if (error.code === error.TIMEOUT) {
@@ -1276,7 +1283,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   };
 
   // Filter and sort mosques: favorites first, then by distance
-  const filteredMosques = useMemo(() => {
+  const sortedMosques = useMemo(() => {
     let filtered = searchMosques(searchQuery, mosques);
 
     // Hide mosques that admins have temporarily hidden from users
@@ -1311,6 +1318,13 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
     return filtered;
   }, [mosques, searchQuery, favorites, userLocation]);
+
+  // The masajid this person opens most go first (list and wheel alike), except while searching
+  const { recentIds, remember: rememberPick, clear: clearRecentPicks } = useSmartRecents(sortedMosques);
+  const filteredMosques = useMemo(
+    () => (searchQuery.trim() ? sortedMosques : withRecentsFirst(sortedMosques, recentIds)),
+    [sortedMosques, recentIds, searchQuery]
+  );
 
   // Eid al-Adha card state — computed once per render
   const eidAdhaCard = (() => {
@@ -1353,6 +1367,11 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     setSelectedMosqueForDetail(mosque);
     setIsDetailModalOpen(true);
   }, []);
+  // Opening a masjid from the card list counts as a pick for smart recents
+  const handleListDetail = useCallback((mosque: Mosque) => {
+    rememberPick(mosque.id);
+    handleMosqueDetail(mosque);
+  }, [rememberPick, handleMosqueDetail]);
 
   const noopDelete = useCallback(() => {}, []);
   const noopAddEvent = useCallback(() => {}, []);
@@ -2132,18 +2151,24 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                           <div className="text-sm text-gray-900 dark:text-white/90 mb-1">
                             {locationSource === 'ip' ? 'Using approximate location' : 'See the closest masajid'}
                           </div>
+                          {locationBlocked ? (
+                            <p className="text-xs text-gray-600 dark:text-white/60 mb-3">
+                              Location was turned off for Daimun earlier, so your browser won't ask again. {locationSettingsHelp()}
+                            </p>
+                          ) : (
                           <p className="text-xs text-gray-500 dark:text-white/45 mb-3">
                             {locationSource === 'ip'
                               ? 'We estimated your area from your network. Allow precise location for accurate distances.'
                               : 'Allow location access so we can sort masajid by distance and show you the nearest iqama times.'}
                           </p>
+                          )}
                           <div className="flex gap-2">
                             <button
                               onClick={requestLocation}
                               className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 dark:bg-blue-500 text-white text-xs rounded-lg hover:bg-blue-700 dark:hover:bg-blue-600 transition-colors active:scale-[0.98]"
                             >
                               <Locate className="w-3 h-3" />
-                              Allow Location
+                              {locationBlocked ? 'Try again' : 'Allow Location'}
                             </button>
                             <button
                               onClick={() => {
@@ -2181,6 +2206,14 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 <div className="lg:hidden flex items-center justify-between pt-1">
                   <span className="text-[13px] text-gray-500 dark:text-white/45">
                     {filteredMosques.length} masajid
+                    {!isWheel && !searchQuery.trim() && recentIds.length > 0 && (
+                      <>
+                        {' · '}
+                        <button onClick={clearRecentPicks} className="underline underline-offset-2 hover:text-gray-700 dark:hover:text-white/70">
+                          clear recents
+                        </button>
+                      </>
+                    )}
                   </span>
                   <div className="inline-flex p-0.5 rounded-full bg-gray-200/70 dark:bg-white/[0.08]" role="group" aria-label="Masjid list layout">
                     <button
@@ -2211,6 +2244,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                       userLocation={userLocation}
                       calculateDistance={calculateDistance}
                       onDetail={handleMosqueDetail}
+                      recentIds={recentIds}
+                      onClearRecents={clearRecentPicks}
                     />
                   </div>
                 )}
@@ -2237,7 +2272,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                         onDelete={noopDelete}
                         onAddEvent={noopAddEvent}
                         onDeleteEvent={noopDeleteEvent}
-                        onDetail={handleMosqueDetail}
+                        onDetail={handleListDetail}
                         canEdit={isAuthenticated}
                       />
                     </div>

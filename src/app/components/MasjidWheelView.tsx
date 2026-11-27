@@ -4,22 +4,22 @@ import type { Mosque } from '../App';
 import { calculateIqamaTimes, getNextPrayer, type CalculatedIqamaTimes } from '../utils/iqamaCalculator';
 import { timeToMinutes } from '../utils/prayerTimes';
 import { rankMasjidMatches, words } from '../utils/masjidMatch';
-import { loadRecents, rankRecents, recordVisit, clearRecents } from '../utils/smartRecents';
+import { recordVisit } from '../utils/smartRecents';
 
 /**
  * Experimental mobile "wheel" view of the masjid list (Beta).
  *
- * Left: masjid names on a snapping, picker-style drum. Right: a fixed panel with
- * the centred masjid's prayer and iqama time. The panel crossfades continuously
+ * Left: a fixed panel with the centred masjid's prayer and iqama time. Right:
+ * masjid names on a snapping, picker-style drum, under the thumb. The panel crossfades continuously
  * with the scroll position (halfway between two rows, both values sit at ~50%),
  * and only characters that actually differ between the two times move, so
  * masajid that share a time don't flicker.
  *
- * Self-contained: fed the same filtered/sorted list as the card list, which it
- * does not replace.
+ * Fed the same filtered/sorted list as the card list (smart recents already on
+ * top), which it does not replace.
  */
 
-const ROW_H = 52; // px per row
+const ROW_H = 60; // px per row: room for a name on two lines plus the distance
 const VISIBLE = 5; // odd, so one row sits on the centre line
 const PAD = ((VISIBLE - 1) / 2) * ROW_H;
 
@@ -115,6 +115,9 @@ interface MasjidWheelViewProps {
   userLocation: { lat: number; lng: number } | null;
   calculateDistance: (lat1: number, lng1: number, lat2: number, lng2: number) => number;
   onDetail: (mosque: Mosque) => void;
+  /** Smart recents, already placed first in `mosques` */
+  recentIds: string[];
+  onClearRecents: () => void;
 }
 
 function usePrefersReducedMotion() {
@@ -169,7 +172,7 @@ function RollingText({ a, b, t, motion }: { a: string; b: string; t: number; mot
   );
 }
 
-export function MasjidWheelView({ mosques, favorites, userLocation, calculateDistance, onDetail }: MasjidWheelViewProps) {
+export function MasjidWheelView({ mosques, favorites, userLocation, calculateDistance, onDetail, recentIds, onClearRecents }: MasjidWheelViewProps) {
   const reducedMotion = usePrefersReducedMotion();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
@@ -181,6 +184,8 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const blurTimerRef = useRef<number | null>(null);
 
   // Keep countdowns and "next prayer" current
   useEffect(() => {
@@ -215,23 +220,8 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mosques, now.toDateString()]);
 
-  // Smart recents: read once when the wheel opens, so the order stays put while
-  // spinning; picks made now are saved and shape the order on the next visit.
-  const [recentsStore, setRecentsStore] = useState(loadRecents);
-  const contextSlot = useMemo(() => {
-    const m = mosques[0];
-    const tm = m && timesById.get(m.id);
-    return tm ? getNextPrayer(tm, m.offeredPrayers).name.toLowerCase() : null;
-  }, [mosques, timesById]);
-  const recentIds = useMemo(() => rankRecents(recentsStore, contextSlot), [recentsStore, contextSlot]);
   const recentSet = useMemo(() => new Set(recentIds), [recentIds]);
-  // Smart picks first, then the incoming order (favourites, then by distance)
-  const ordered = useMemo(() => {
-    const byId = new Map(mosques.map((m) => [m.id, m] as const));
-    const top = recentIds.map((id) => byId.get(id)).filter((m): m is Mosque => !!m);
-    const topIds = new Set(top.map((m) => m.id));
-    return [...top, ...mosques.filter((m) => !topIds.has(m.id))];
-  }, [mosques, recentIds]);
+  const ordered = mosques;
 
   const rows: Row[] = useMemo(() => {
     const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -338,10 +328,29 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
 
   const selectMatch = (index: number) => {
     remember(rows[index]);
-    scrollToIndex(index);
     setQuery('');
     setSearchOpen(false);
     inputRef.current?.blur(); // drops the keyboard so the wheel is in view
+    // Jump straight there: a smooth scroll on a snapping list is unreliable in iOS
+    // Safari, especially while the keyboard is closing and the page is resizing.
+    const el = scrollerRef.current;
+    if (el) {
+      el.scrollTop = Math.min(Math.max(index, 0), rows.length - 1) * ROW_H;
+      setPos(index);
+      lastIndexRef.current = index;
+    }
+    window.setTimeout(() => rootRef.current?.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' }), 250);
+  };
+  useEffect(() => () => { if (blurTimerRef.current) window.clearTimeout(blurTimerRef.current); }, []);
+  const openSearch = () => {
+    if (blurTimerRef.current) window.clearTimeout(blurTimerRef.current);
+    setSearchOpen(true);
+  };
+  // iOS Safari blurs the input before the tap on a suggestion arrives (preventDefault on
+  // pointerdown doesn't stop it there), so close a moment later instead of straight away.
+  const closeSearchSoon = () => {
+    if (blurTimerRef.current) window.clearTimeout(blurTimerRef.current);
+    blurTimerRef.current = window.setTimeout(() => setSearchOpen(false), 200);
   };
 
   const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -429,7 +438,7 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
   const chipAccent = prayer === 'next' ? NEUTRAL : accentFor(prayer === 'dhuhr' && isFriday ? 'Jumuah' : prayer.charAt(0).toUpperCase() + prayer.slice(1));
 
   return (
-    <div className="bg-white dark:bg-[#1C1C1E] rounded-2xl border border-gray-200/50 dark:border-white/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3),0_8px_24px_rgba(0,0,0,0.2)] overflow-hidden">
+    <div ref={rootRef} className="scroll-mt-24 bg-white dark:bg-[#1C1C1E] rounded-2xl border border-gray-200/50 dark:border-white/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.3),0_8px_24px_rgba(0,0,0,0.2)] overflow-hidden">
       {/* Find a masjid — spins the wheel to it */}
       <div className="relative px-3 pt-3">
         <div className="flex items-center gap-2 h-10 px-3 rounded-xl bg-gray-100 dark:bg-white/[0.08] focus-within:ring-2 focus-within:ring-blue-500/40">
@@ -438,9 +447,9 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
             ref={inputRef}
             type="search"
             value={query}
-            onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); }}
-            onFocus={() => setSearchOpen(true)}
-            onBlur={() => setSearchOpen(false)}
+            onChange={(e) => { setQuery(e.target.value); openSearch(); }}
+            onFocus={openSearch}
+            onBlur={closeSearchSoon}
             onKeyDown={onSearchKeyDown}
             placeholder="Find a masjid…"
             enterKeyHint="go"
@@ -459,6 +468,7 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
           {query && (
             <button
               onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => { setQuery(''); inputRef.current?.focus(); }}
               className="w-6 h-6 -mr-1 flex items-center justify-center rounded-full bg-gray-300/80 dark:bg-white/20 text-white dark:text-white/80"
               aria-label="Clear search"
@@ -486,7 +496,8 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
                     id={`wheel-sugg-${k}`}
                     role="option"
                     aria-selected={k === highlight}
-                    onPointerDown={(e) => e.preventDefault()} // keep focus so the tap lands
+                    onPointerDown={(e) => e.preventDefault()} // keep focus so the tap lands (desktop)
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => selectMatch(m.index)}
                     onMouseEnter={() => setHighlight(k)}
                     className={`w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors ${
@@ -550,7 +561,42 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
           </div>
         ))}
 
-        {/* Left: the drum */}
+        {/* Left: fixed panel; values follow the scroll position */}
+        <div className="relative w-[44%] flex-shrink-0 pl-5 pointer-events-none" aria-live="polite">
+          {/* Prayer name (in its colour) just above the band */}
+          <div className="absolute left-5 right-0 text-left" style={{ bottom: PAD + ROW_H + 2 }}>
+            {fadePair(
+              prayerName(r0, a0),
+              prayerName(r1, a1),
+              r0.label === r1.label && r0.caption === r1.caption,
+              'justify-items-start'
+            )}
+          </div>
+          {/* The time sits on the band: big digits, small AM/PM */}
+          <div
+            className="absolute left-5 right-0 flex items-baseline justify-start gap-1"
+            style={{ top: PAD, height: ROW_H, paddingTop: 7, opacity: timeOpacity }}
+          >
+            <span className="text-[34px] leading-none font-bold tracking-tight text-gray-900 dark:text-white tabular-nums">
+              <RollingText a={digitsA} b={digitsB} t={t} motion={!reducedMotion} />
+            </span>
+            <span className="text-[14px] font-semibold text-gray-500 dark:text-white/60">
+              <RollingText a={merA} b={merB} t={t} motion={!reducedMotion} />
+            </span>
+            <span className="sr-only">{active?.time ?? 'Not offered'}</span>
+          </div>
+          {/* Countdown just below the band, coloured by urgency */}
+          <div className="absolute left-5 right-0 text-left" style={{ top: PAD + ROW_H + 4 }}>
+            {fadePair(
+              countdown(r0),
+              countdown(r1),
+              countdownClass(r0.minutesUntil, !!r0.time) === countdownClass(r1.minutesUntil, !!r1.time) &&
+                (r0.time ? formatCountdown(r0.minutesUntil) : '') === (r1.time ? formatCountdown(r1.minutesUntil) : ''),
+              'text-[12px] justify-items-start'
+            )}
+          </div>
+        </div>
+        {/* Right: the drum, under the thumb */}
         <div
           ref={scrollerRef}
           onScroll={onScroll}
@@ -559,7 +605,7 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
           role="listbox"
           aria-label="Masajid"
           aria-activedescendant={active ? `wheel-row-${active.mosque.id}` : undefined}
-          className="relative flex-1 min-w-0 overflow-y-scroll overscroll-contain snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-xl"
+          className="relative flex-1 min-w-0 overflow-y-scroll overflow-x-hidden touch-pan-y overscroll-contain snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-xl"
           style={{
             paddingTop: PAD,
             paddingBottom: PAD,
@@ -585,17 +631,17 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
                 aria-selected={i === activeIndex}
                 aria-label={`${r.mosque.name}${r.time ? `, ${r.label} ${r.caption.toLowerCase()} ${r.time}` : ''}`}
                 onClick={() => (i === activeIndex ? openDetail(r) : scrollToIndex(i))}
-                className="snap-center flex flex-col justify-center pl-5 pr-2 cursor-pointer select-none"
+                className="snap-center flex flex-col justify-center pl-2 pr-4 cursor-pointer select-none"
                 style={{ height: ROW_H, opacity, transform, transformOrigin: 'left center' }}
               >
-                <div className="flex items-center gap-1.5 min-w-0">
+                <div className="flex items-start gap-1.5 min-w-0">
                   {isFav ? (
-                    <Star className="w-3 h-3 flex-shrink-0 fill-yellow-400 text-yellow-400" strokeWidth={2} />
+                    <Star className="w-3 h-3 mt-[3px] flex-shrink-0 fill-yellow-400 text-yellow-400" strokeWidth={2} />
                   ) : recentSet.has(r.mosque.id) ? (
-                    <History className="w-3 h-3 flex-shrink-0 text-blue-500 dark:text-blue-400" strokeWidth={2.25} aria-label="Recent" />
+                    <History className="w-3 h-3 mt-[3px] flex-shrink-0 text-blue-500 dark:text-blue-400" strokeWidth={2.25} aria-label="Recent" />
                   ) : null}
                   <span
-                    className={`text-[15px] tracking-tight truncate ${i === activeIndex ? 'font-bold text-gray-900 dark:text-white' : 'font-semibold text-gray-700 dark:text-white/80'}`}
+                    className={`text-[15px] leading-[1.15] tracking-tight line-clamp-2 break-words ${i === activeIndex ? 'font-bold text-gray-900 dark:text-white' : 'font-semibold text-gray-700 dark:text-white/80'}`}
                   >
                     {r.mosque.name}
                   </span>
@@ -608,50 +654,15 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
           })}
         </div>
 
-        {/* Right: fixed panel; values follow the scroll position */}
-        <div className="relative w-[46%] flex-shrink-0 pr-4 pointer-events-none" aria-live="polite">
-          {/* Prayer name (in its colour) just above the band */}
-          <div className="absolute right-4 left-0 text-right" style={{ bottom: PAD + ROW_H + 2 }}>
-            {fadePair(
-              prayerName(r0, a0),
-              prayerName(r1, a1),
-              r0.label === r1.label && r0.caption === r1.caption,
-              'justify-items-end'
-            )}
-          </div>
-          {/* The time sits on the band: big digits, small AM/PM */}
-          <div
-            className="absolute right-4 left-0 flex items-baseline justify-end gap-1"
-            style={{ top: PAD, height: ROW_H, paddingTop: 7, opacity: timeOpacity }}
-          >
-            <span className="text-[34px] leading-none font-bold tracking-tight text-gray-900 dark:text-white tabular-nums">
-              <RollingText a={digitsA} b={digitsB} t={t} motion={!reducedMotion} />
-            </span>
-            <span className="text-[14px] font-semibold text-gray-500 dark:text-white/60">
-              <RollingText a={merA} b={merB} t={t} motion={!reducedMotion} />
-            </span>
-            <span className="sr-only">{active?.time ?? 'Not offered'}</span>
-          </div>
-          {/* Countdown just below the band, coloured by urgency */}
-          <div className="absolute right-4 left-0 text-right" style={{ top: PAD + ROW_H + 4 }}>
-            {fadePair(
-              countdown(r0),
-              countdown(r1),
-              countdownClass(r0.minutesUntil, !!r0.time) === countdownClass(r1.minutesUntil, !!r1.time) &&
-                (r0.time ? formatCountdown(r0.minutesUntil) : '') === (r1.time ? formatCountdown(r1.minutesUntil) : ''),
-              'text-[12px] justify-items-end'
-            )}
-          </div>
-        </div>
       </div>
 
       <div className="px-4 pb-3 pt-1 text-[11px] text-gray-400 dark:text-white/30 text-center">
-        Spin to compare · tap the centre row for details
+        Spin the names to compare · tap the centre row for details
         {recentIds.length > 0 && (
           <>
             {' · '}
             <button
-              onClick={() => { clearRecents(); setRecentsStore({}); }}
+              onClick={onClearRecents}
               className="underline underline-offset-2 hover:text-gray-600 dark:hover:text-white/60"
             >
               Clear recents
