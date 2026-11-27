@@ -16,6 +16,8 @@ import { MosqueCard } from './components/MosqueCard';
 import { GetAppPanel } from './components/GetAppPanel';
 import { MobileMiniHero } from './components/MobileMiniHero';
 import { shouldShowHero } from './utils/heroVisits';
+import { cachedZip, type ZipLocation } from './utils/zipLocation';
+import { ZipLocationForm } from './components/ZipLocationForm';
 import { APP_ICON_DATA_URL as appIcon } from './components/appIconData';
 import { MosqueDetailModal } from './components/MosqueDetailModal';
 import { SearchBar } from './components/SearchBar';
@@ -428,10 +430,12 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         return null;
       }
     }
-    return null;
+    // No fresh GPS fix: fall back to the ZIP code they gave us before, if any
+    const z = cachedZip();
+    return z ? { lat: z.lat, lng: z.lng } : null;
   });
-  // Track location source so GPS always overrides IP (state so UI re-renders)
-  const [locationSource, setLocationSource] = useState<'cache' | 'ip' | 'gps' | null>(() => {
+  // Track location source so GPS always overrides IP and ZIP (state so UI re-renders)
+  const [locationSource, setLocationSource] = useState<'cache' | 'ip' | 'gps' | 'zip' | null>(() => {
     // If useState initializer found a cached location, mark source as cache
     const stored = localStorage.getItem('userLocation');
     if (stored) {
@@ -443,8 +447,16 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         }
       } catch {}
     }
-    return null;
+    return cachedZip() ? 'zip' : null;
   });
+  const [activeZip, setActiveZip] = useState<string | null>(() => cachedZip()?.zip ?? null);
+  const [editingZip, setEditingZip] = useState(false);
+  const useZipLocation = (z: ZipLocation) => {
+    setUserLocation({ lat: z.lat, lng: z.lng });
+    setLocationSource('zip');
+    setActiveZip(z.zip);
+    setEditingZip(false);
+  };
   // Ref mirror for async callbacks that shouldn't stale-close over state
   const locationSourceRef = useRef(locationSource);
   useEffect(() => { locationSourceRef.current = locationSource; }, [locationSource]);
@@ -995,8 +1007,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   // IP-based geolocation fallback — silent, no permission dialog required
   useEffect(() => {
     // Skip if we already have a cached GPS location
-    if (locationSourceRef.current === 'cache') {
-      console.log('[IP Geolocation] Skipping — cached location available');
+    if (locationSourceRef.current === 'cache' || locationSourceRef.current === 'zip') {
+      console.log('[IP Geolocation] Skipping — cached location or ZIP available');
       return;
     }
 
@@ -1009,7 +1021,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
       })
       .then(data => {
         // Only set IP location if GPS hasn't already resolved
-        if (data.latitude && data.longitude && locationSourceRef.current !== 'gps') {
+        if (data.latitude && data.longitude && locationSourceRef.current !== 'gps' && locationSourceRef.current !== 'zip') {
           console.log('[IP Geolocation] Approximate location:', data.city, data.region, data.postal);
           setUserLocation({ lat: data.latitude, lng: data.longitude });
           setLocationSource('ip');
@@ -2148,7 +2160,27 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 )}
 
                 {/* Location permission card — show when GPS not granted (even if we have approximate IP location) */}
-                {!searchQuery && locationSource !== 'gps' && locationSource !== 'cache' && locationDenied && !locationCardDismissed && (
+                {/* Going by ZIP code: one slim line, with a way to change it or switch to precise location */}
+                {!searchQuery && locationSource === 'zip' && activeZip && (
+                  <div className="mb-4 rounded-2xl bg-white/70 dark:bg-white/[0.06] border border-gray-200/60 dark:border-white/[0.08] px-4 py-2.5 backdrop-blur-sm">
+                    {editingZip ? (
+                      <div className="flex items-center gap-3">
+                        <ZipLocationForm onLocated={useZipLocation} initialZip={activeZip} autoFocus />
+                        <button onClick={() => setEditingZip(false)} className="text-xs text-gray-500 dark:text-white/50 flex-shrink-0">Cancel</button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-[13px] text-gray-600 dark:text-white/60">
+                        <MapPin className="w-3.5 h-3.5 flex-shrink-0 text-blue-600 dark:text-blue-400" />
+                        <span className="flex-1 min-w-0">Distances from ZIP <span className="font-medium text-gray-900 dark:text-white tabular-nums">{activeZip}</span></span>
+                        <button onClick={() => setEditingZip(true)} className="text-xs font-medium text-blue-600 dark:text-blue-400">Change</button>
+                        <span className="text-gray-300 dark:text-white/15">·</span>
+                        <button onClick={requestLocation} className="text-xs font-medium text-blue-600 dark:text-blue-400">Use my location</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!searchQuery && locationSource !== 'gps' && locationSource !== 'cache' && locationSource !== 'zip' && locationDenied && !locationCardDismissed && (
                   <div className={!hasAnimatedRef.current ? 'animate-card-enter' : undefined} style={!hasAnimatedRef.current ? { animationDelay: '200ms' } : undefined}>
                     <div className="mb-4 rounded-2xl bg-white/70 dark:bg-white/[0.06] border border-gray-200/60 dark:border-white/[0.08] p-4 backdrop-blur-sm">
                       <div className="flex items-start gap-3">
@@ -2187,6 +2219,11 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                             >
                               Not now
                             </button>
+                          </div>
+                          {/* Quick alternative: a ZIP code, remembered on this device */}
+                          <div className="mt-3 pt-3 border-t border-gray-200/70 dark:border-white/[0.08]">
+                            <p className="text-xs text-gray-500 dark:text-white/45 mb-2">Or go by ZIP code instead:</p>
+                            <ZipLocationForm onLocated={useZipLocation} />
                           </div>
                         </div>
                       </div>

@@ -4,7 +4,7 @@ import { useRef, useEffect, useMemo, useCallback, useState } from 'react';
 interface SearchBarProps {
   value: string;
   onChange: (value: string) => void;
-  locationSource?: 'cache' | 'ip' | 'gps' | null;
+  locationSource?: 'cache' | 'ip' | 'gps' | 'zip' | null;
   onRequestLocation?: () => void;
 }
 
