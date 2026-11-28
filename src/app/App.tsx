@@ -2144,6 +2144,23 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                   </div>
                 )}
 
+                {/* Sunnah Fasting Reminder — suppressed during Ramadan (already fasting daily) */}
+                {!searchQuery && !isRamadan && (
+                  <div className={!hasAnimatedRef.current ? 'animate-card-enter' : undefined} style={!hasAnimatedRef.current ? { animationDelay: '240ms' } : undefined}>
+                    <SunnahFastingReminder data={sunnahFastingReminderData} />
+                  </div>
+                )}
+
+                {/* Tahajjud Reminder */}
+                {!searchQuery && (
+                  <div className={!hasAnimatedRef.current ? 'animate-card-enter' : undefined} style={!hasAnimatedRef.current ? { animationDelay: '200ms' } : undefined}>
+                    <TahajjudCard data={tahajjudCardData} />
+                  </div>
+                )}
+
+                </div>
+
+                {/* Location (ZIP line or allow-location card) sits right above search: nothing in between */}
                 {/* Location permission card — show when GPS not granted (even if we have approximate IP location) */}
                 {/* Going by ZIP code: one slim line, with a way to change it or switch to precise location */}
                 {!searchQuery && locationSource === 'zip' && activeZip && (
@@ -2215,22 +2232,6 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                     </div>
                   </div>
                 )}
-
-                {/* Sunnah Fasting Reminder — suppressed during Ramadan (already fasting daily) */}
-                {!searchQuery && !isRamadan && (
-                  <div className={!hasAnimatedRef.current ? 'animate-card-enter' : undefined} style={!hasAnimatedRef.current ? { animationDelay: '240ms' } : undefined}>
-                    <SunnahFastingReminder data={sunnahFastingReminderData} />
-                  </div>
-                )}
-
-                {/* Tahajjud Reminder */}
-                {!searchQuery && (
-                  <div className={!hasAnimatedRef.current ? 'animate-card-enter' : undefined} style={!hasAnimatedRef.current ? { animationDelay: '200ms' } : undefined}>
-                    <TahajjudCard data={tahajjudCardData} />
-                  </div>
-                )}
-
-                </div>
 
                 {/* Search: at the start of the list. Mobile wheel mode has its own find box. */}
                 <div className={isWheel ? 'hidden lg:block' : ''}>
