@@ -84,7 +84,8 @@ export function InstallPrompt() {
   // fallback link rather than an equally-weighted install card.
   const showIOSGuide = isIOS;
   const showNativeInstall = !isIOS && !!deferredPrompt;
-  const showGenericHint = !isIOS && !deferredPrompt;
+  // The generic "open this site on mobile" card repeated the Get-the-app card right above it
+  const showGenericHint = false;
 
   if (showIOSGuide) {
     return (

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, startTransition, Suspense } from 'react';
-import { MapPin, MoreHorizontal, CalendarClock, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Megaphone, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Rows3, Disc3 } from 'lucide-react';
+import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Rows3, Disc3 } from 'lucide-react';
 import { projectId, publicAnonKey } from './utils/supabase/info';
 import { API_URL, SITE_URL } from './utils/api';
 import { navigate, parseRoute } from './utils/router';
@@ -2365,41 +2365,10 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         )}
       </div>
 
-      {/* Get the App — footer card */}
-      <div className="max-w-2xl mx-auto px-5 mt-4 relative z-[1]">
-        <GetAppPanel qrOnlyOnDesktop />
-      </div>
-
-      {/* Footer */}
-      <footer className="max-w-2xl mx-auto px-5 pt-6 pb-10 mt-8 relative z-[1]">
+      {/* Footer: get the app, one row of links, theme. Even spacing, one button style. */}
+      <footer className="max-w-2xl mx-auto px-5 pt-2 pb-10 mt-6 relative z-[1]">
         <div className="space-y-4">
-          {/* Share + Request side by side */}
-          <div className="grid grid-cols-2 gap-3">
-            <a
-              href="/share"
-              onClick={(e) => { e.preventDefault(); navigate('/share'); window.scrollTo(0, 0); }}
-              className="flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 dark:from-amber-500/10 dark:via-orange-500/10 dark:to-amber-500/10 border border-amber-500/20 dark:border-amber-400/20 text-amber-700 dark:text-amber-400 rounded-xl hover:from-amber-500/[0.15] hover:via-orange-500/[0.15] hover:to-amber-500/[0.15] active:scale-[0.97] transition-all"
-            >
-              <Megaphone className="w-4 h-4 flex-shrink-0" />
-              <span className="text-xs font-medium">Share</span>
-            </a>
-            <button
-              onClick={() => setShowRequestMasjidModal(true)}
-              className="flex items-center justify-center gap-2 px-4 py-3 bg-emerald-600/10 dark:bg-emerald-500/10 border border-emerald-600/20 dark:border-emerald-400/20 text-emerald-700 dark:text-emerald-400 rounded-xl hover:bg-emerald-600/[0.15] dark:hover:bg-emerald-500/[0.15] active:scale-[0.97] transition-all"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
-                <path d="M12 3C12 3 8 6 8 9.5C8 11.71 9.79 13.5 12 13.5C14.21 13.5 16 11.71 16 9.5C16 6 12 3 12 3Z" />
-                <circle cx="12" cy="9.5" r="1.2" />
-                <path d="M5 21V14H19V21" />
-                <path d="M3 21H21" />
-                <path d="M9 14V11" />
-                <path d="M15 14V11" />
-                <path d="M12 14V13.5" />
-              </svg>
-              <span className="text-xs font-medium">Request a Masjid</span>
-            </button>
-          </div>
-
+          <GetAppPanel qrOnlyOnDesktop />
           {/* Add to Home Screen */}
           <InstallPrompt />
 
@@ -2428,7 +2397,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
               { label: 'All Times', icon: CalendarClock, href: '/prayer-times' },
               { label: 'Qibla', icon: Compass, href: '/qibla' },
               { label: 'Blog', icon: BookOpen, href: '/blog' },
-              { label: 'Report Bug', icon: TriangleAlert, onClick: () => setShowBugReportModal(true) },
+              { label: 'Share', icon: Share2, href: '/share' },
               { label: 'More', icon: MoreHorizontal, onClick: () => setShowMoreLinks((v) => !v), expanded: showMoreLinks },
             ] as { label: string; icon: React.ElementType; href?: string; onClick?: () => void; expanded?: boolean }[]).map(({ label, icon: Icon, href, onClick, expanded }) => {
               const cls = `aspect-square flex flex-col items-center justify-center gap-1.5 rounded-2xl border text-[11px] leading-tight text-center transition-colors active:scale-[0.97] ${
@@ -2466,24 +2435,33 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 { group: 'Daimun', links: [
                   { label: 'What\u2019s New', href: '/whats-new', icon: Newspaper },
                   { label: 'Roadmap', href: '/roadmap', icon: Map },
+                  { label: 'Request a masjid', icon: Plus, onClick: () => setShowRequestMasjidModal(true) },
+                  { label: 'Report a bug', icon: TriangleAlert, onClick: () => setShowBugReportModal(true) },
                   { label: 'Contact', href: 'mailto:admin@TampaRamadan.com', icon: Mail },
                 ] },
-              ] as { group: string; links: { label: string; href: string; icon: React.ElementType }[] }[]).map(({ group, links }) => (
+              ] as { group: string; links: { label: string; href?: string; onClick?: () => void; icon: React.ElementType }[] }[]).map(({ group, links }) => (
                 <div key={group}>
                   <div className="text-[11px] uppercase tracking-wider font-semibold text-gray-400 dark:text-white/35 mb-1.5">{group}</div>
                   <ul className="space-y-0.5">
-                    {links.map(({ label, href, icon: Icon }) => (
-                      <li key={label}>
-                        <a
-                          href={href}
-                          onClick={href.startsWith('/') ? (e) => { e.preventDefault(); navigate(href); window.scrollTo(0, 0); } : undefined}
-                          className="flex items-center gap-2 py-1.5 text-[13px] text-gray-600 dark:text-white/65 hover:text-gray-900 dark:hover:text-white"
-                        >
-                          <Icon className="w-3.5 h-3.5 flex-shrink-0 opacity-70" />
-                          {label}
-                        </a>
-                      </li>
-                    ))}
+                    {links.map(({ label, href, onClick, icon: Icon }) => {
+                      const cls = 'flex items-center gap-2 py-1.5 text-[13px] text-left text-gray-600 dark:text-white/65 hover:text-gray-900 dark:hover:text-white';
+                      const inner = (<><Icon className="w-3.5 h-3.5 flex-shrink-0 opacity-70" />{label}</>);
+                      return (
+                        <li key={label}>
+                          {onClick || !href ? (
+                            <button type="button" onClick={onClick} className={cls}>{inner}</button>
+                          ) : (
+                            <a
+                              href={href}
+                              onClick={href.startsWith('/') ? (e) => { e.preventDefault(); navigate(href); window.scrollTo(0, 0); } : undefined}
+                              className={cls}
+                            >
+                              {inner}
+                            </a>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               ))}
