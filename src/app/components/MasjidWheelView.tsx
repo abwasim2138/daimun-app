@@ -10,8 +10,8 @@ import { getAutoAnnouncements, shortAnnouncement } from '../utils/scheduledChang
 /**
  * Experimental mobile "wheel" view of the masjid list (Beta).
  *
- * Left: a fixed panel with the centred masjid's prayer and iqama time. Right:
- * masjid names on a snapping, picker-style drum, under the thumb. The panel crossfades continuously
+ * Top: the centred masjid's prayer and iqama time. Below: masjid names on a
+ * full-width, snapping, picker-style drum. The panel crossfades continuously
  * with the scroll position (halfway between two rows, both values sit at ~50%),
  * and only characters that actually differ between the two times move, so
  * masajid that share a time don't flicker.
@@ -561,9 +561,46 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
         ))}
       </div>
 
-      <div className="relative flex" style={{ height: ROW_H * VISIBLE }}>
-        {/* Centre band, across both halves, tinted with the prayer's colour.
-            Two layers so the tint crossfades with the scroll like the values do. */}
+      {/* The centred masjid's prayer and time, above the picker; values follow the scroll */}
+      <div className="px-5 pt-1 pb-2 grid grid-cols-[1fr_auto] items-end gap-x-3 gap-y-0.5" aria-live="polite">
+        <div className="min-w-0">
+          {fadePair(
+            prayerName(r0, a0),
+            prayerName(r1, a1),
+            r0.label === r1.label && r0.caption === r1.caption,
+            'justify-items-start'
+          )}
+        </div>
+        <div className="text-right">
+          {fadePair(
+            countdown(r0),
+            countdown(r1),
+            countdownClass(r0.minutesUntil, !!r0.time) === countdownClass(r1.minutesUntil, !!r1.time) &&
+              (r0.time ? formatCountdown(r0.minutesUntil) : '') === (r1.time ? formatCountdown(r1.minutesUntil) : ''),
+            'text-[13px] justify-items-end'
+          )}
+        </div>
+        <div className="flex items-baseline gap-1" style={{ opacity: timeOpacity }}>
+          <span className="text-[40px] leading-none font-bold tracking-tight text-gray-900 dark:text-white tabular-nums">
+            <RollingText a={digitsA} b={digitsB} t={t} motion={!reducedMotion} />
+          </span>
+          <span className="text-[15px] font-semibold text-gray-500 dark:text-white/60">
+            <RollingText a={merA} b={merB} t={t} motion={!reducedMotion} />
+          </span>
+          <span className="sr-only">{active?.time ?? 'Not offered'}</span>
+        </div>
+        <div className="text-right self-end pb-1 max-w-[150px]">
+          {(r0.tomorrow || r1.tomorrow) && fadePair(
+            r0.tomorrow ? <span className="text-amber-600 dark:text-amber-400">{r0.tomorrow}</span> : <span />,
+            r1.tomorrow ? <span className="text-amber-600 dark:text-amber-400">{r1.tomorrow}</span> : <span />,
+            r0.tomorrow === r1.tomorrow,
+            'text-[11px] leading-snug font-medium justify-items-end'
+          )}
+        </div>
+      </div>
+
+      <div className="relative" style={{ height: ROW_H * VISIBLE }}>
+        {/* Centre band, tinted with the prayer's colour; two layers so the tint crossfades with the scroll */}
         {[{ a: a0, o: 1 - t }, { a: a1, o: t }].map(({ a, o }, k) => (
           <div
             key={k}
@@ -575,53 +612,7 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
           </div>
         ))}
 
-        {/* Left: fixed panel; values follow the scroll position */}
-        <div className="relative w-[44%] flex-shrink-0 pl-5 pointer-events-none" aria-live="polite">
-          {/* Prayer name (in its colour) just above the band */}
-          <div className="absolute left-5 right-0 text-left" style={{ bottom: PAD + ROW_H + 2 }}>
-            {fadePair(
-              prayerName(r0, a0),
-              prayerName(r1, a1),
-              r0.label === r1.label && r0.caption === r1.caption,
-              'justify-items-start'
-            )}
-          </div>
-          {/* The time sits on the band: big digits, small AM/PM */}
-          <div
-            className="absolute left-5 right-0 flex items-baseline justify-start gap-1"
-            style={{ top: PAD, height: ROW_H, paddingTop: 7, opacity: timeOpacity }}
-          >
-            <span className="text-[34px] leading-none font-bold tracking-tight text-gray-900 dark:text-white tabular-nums">
-              <RollingText a={digitsA} b={digitsB} t={t} motion={!reducedMotion} />
-            </span>
-            <span className="text-[14px] font-semibold text-gray-500 dark:text-white/60">
-              <RollingText a={merA} b={merB} t={t} motion={!reducedMotion} />
-            </span>
-            <span className="sr-only">{active?.time ?? 'Not offered'}</span>
-          </div>
-          {/* Countdown just below the band, coloured by urgency */}
-          <div className="absolute left-5 right-0 text-left" style={{ top: PAD + ROW_H + 4 }}>
-            {fadePair(
-              countdown(r0),
-              countdown(r1),
-              countdownClass(r0.minutesUntil, !!r0.time) === countdownClass(r1.minutesUntil, !!r1.time) &&
-                (r0.time ? formatCountdown(r0.minutesUntil) : '') === (r1.time ? formatCountdown(r1.minutesUntil) : ''),
-              'text-[12px] justify-items-start'
-            )}
-          </div>
-          {/* Heads-up the day before one of the centred masjid's times changes */}
-          {(r0.tomorrow || r1.tomorrow) && (
-            <div className="absolute left-5 right-0 text-left" style={{ top: PAD + ROW_H + 24 }}>
-              {fadePair(
-                r0.tomorrow ? <span className="text-amber-600 dark:text-amber-400">{r0.tomorrow}</span> : <span />,
-                r1.tomorrow ? <span className="text-amber-600 dark:text-amber-400">{r1.tomorrow}</span> : <span />,
-                r0.tomorrow === r1.tomorrow,
-                'text-[11px] leading-snug font-medium justify-items-start'
-              )}
-            </div>
-          )}
-        </div>
-        {/* Right: the drum, under the thumb */}
+        {/* The drum: full width, names centred */}
         <div
           ref={scrollerRef}
           onScroll={onScroll}
@@ -630,7 +621,7 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
           role="listbox"
           aria-label="Masajid"
           aria-activedescendant={active ? `wheel-row-${active.mosque.id}` : undefined}
-          className="relative flex-1 min-w-0 overflow-y-scroll overflow-x-hidden touch-pan-y overscroll-contain snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-xl"
+          className="relative h-full w-full overflow-y-scroll overflow-x-hidden touch-pan-y overscroll-contain snap-y snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 rounded-xl"
           style={{
             paddingTop: PAD,
             paddingBottom: PAD,
@@ -656,10 +647,10 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
                 aria-selected={i === activeIndex}
                 aria-label={`${r.mosque.name}${r.time ? `, ${r.label} ${r.caption.toLowerCase()} ${r.time}` : ''}`}
                 onClick={() => (i === activeIndex ? openDetail(r) : scrollToIndex(i))}
-                className="snap-center flex flex-col justify-center pl-2 pr-4 cursor-pointer select-none"
-                style={{ height: ROW_H, opacity, transform, transformOrigin: 'left center' }}
+                className="snap-center flex flex-col items-center justify-center text-center px-8 cursor-pointer select-none"
+                style={{ height: ROW_H, opacity, transform, transformOrigin: 'center center' }}
               >
-                <div className="flex items-start gap-1.5 min-w-0">
+                <div className="flex items-start justify-center gap-1.5 min-w-0 max-w-full">
                   {isFav ? (
                     <Star className="w-3 h-3 mt-[3px] flex-shrink-0 fill-yellow-400 text-yellow-400" strokeWidth={2} />
                   ) : recentSet.has(r.mosque.id) ? (
