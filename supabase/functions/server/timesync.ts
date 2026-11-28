@@ -17,12 +17,17 @@
 export type SyncPrayer = 'fajr' | 'dhuhr' | 'asr' | 'isha';
 export const SYNC_PRAYERS: readonly SyncPrayer[] = ['fajr', 'dhuhr', 'asr', 'isha'];
 
-export const PROVIDERS = ['themasjidapp', 'athanplus', 'masjidbox', 'mawaqit', 'icopc'] as const;
+export const PROVIDERS = ['themasjidapp', 'athanplus', 'masjidbox', 'mawaqit', 'icopc', 'mohid'] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 /** A source as sent by the app or saved in config: a known provider and a plain id. */
 export const isValidSource = (s: any): s is TimeSource =>
-  !!s && (PROVIDERS as readonly string[]).includes(s.provider) && /^[A-Za-z0-9_-]+$/.test(String(s.id));
+  !!s &&
+  (PROVIDERS as readonly string[]).includes(s.provider) &&
+  (s.provider === 'mohid' ? MOHID_ID.test(String(s.id)) : /^[A-Za-z0-9_-]+$/.test(String(s.id)));
+
+/** Mohid ids are the masjid's page path, state.city.slug (e.g. "fl.stpetersburg.ispc") */
+const MOHID_ID = /^[a-z]{2}\.[a-z0-9-]+\.[a-z0-9-]+$/i;
 export interface TimeSource {
   provider: Provider;
   id: string;
@@ -139,6 +144,9 @@ export function findSource(text: string): TimeSource | null {
   if (mw && !/^(?:w|m|mosque|search|login|register|download|about|contact)$/i.test(mw[1])) {
     return { provider: 'mawaqit', id: mw[1].toLowerCase() };
   }
+  // Mohid pages live at us.mohid.co/<state>/<city>/<slug>
+  const mo = text.match(/mohid\.co\/([a-z]{2})\/([a-z0-9-]+)\/([a-z0-9-]+)/i);
+  if (mo) return { provider: 'mohid', id: `${mo[1]}.${mo[2]}.${mo[3]}`.toLowerCase() };
   // Islamic Center of Polk County runs its own prayer-times app
   if (/\b(?:app\.)?icopc\.org\b/i.test(text)) return { provider: 'icopc', id: 'icopc' };
   return null;
@@ -149,6 +157,7 @@ export function sourceUrl(s: TimeSource): string {
   if (s.provider === 'masjidbox') return `https://masjidbox.com/prayer-times/${encodeURIComponent(s.id)}`;
   if (s.provider === 'mawaqit') return `https://mawaqit.net/en/${encodeURIComponent(s.id)}`;
   if (s.provider === 'icopc') return 'https://app.icopc.org/#prayers';
+  if (s.provider === 'mohid') return `https://us.mohid.co/${s.id.split('.').map(encodeURIComponent).join('/')}`;
   return `https://timing.athanplus.com/masjid/widgets/monthly?masjid_id=${encodeURIComponent(s.id)}&theme=2`;
 }
 
@@ -442,6 +451,29 @@ export function parseIcopc(settings: any, today: string): SourceSchedule {
   return { label: 'ICOPC', days: [{ date: today, iqama }] };
 }
 
+// ── Mohid ────────────────────────────────────────────────────────────────
+
+const MOHID_LABEL: Record<string, SyncPrayer> = {
+  fajar: 'fajr', fajr: 'fajr', duhar: 'dhuhr', dhuhr: 'dhuhr', zuhr: 'dhuhr', duhr: 'dhuhr', asr: 'asr', isha: 'isha',
+};
+
+/**
+ * Mohid's prayer-times widget lists today's iqamas, one <li> per prayer:
+ * "Fajar <div class="prayer_iqama_div">06:05 AM</div>". Today only, like ICOPC.
+ */
+export function parseMohid(html: string, today: string): SourceSchedule {
+  const iqama: SourceDay['iqama'] = {};
+  const daily = html.split(/id="jumm?ah"/)[0]; // stop before the Jumuah tab
+  for (const li of daily.match(/<li[^>]*>[\s\S]*?<\/li>/g) || []) {
+    const label = li.replace(/<div[\s\S]*$/, '').replace(/<[^>]+>/g, ' ').trim().toLowerCase();
+    const p = MOHID_LABEL[label];
+    const t = li.match(/prayer_iqama_div[^>]*>\s*(\d{1,2}:\d{2}\s*[AP]M)/i)?.[1];
+    if (p && t && !iqama[p]) iqama[p] = t.replace(/\s+/g, ' ');
+  }
+  if (!Object.keys(iqama).length) throw new SyncError('Could not find iqama times on the Mohid page — its layout may have changed.');
+  return { label: 'Mohid', days: [{ date: today, iqama }] };
+}
+
 // ── Fetching ─────────────────────────────────────────────────────────────
 
 export async function fetchSchedule(source: TimeSource, today: string): Promise<SourceSchedule> {
@@ -459,6 +491,9 @@ export async function fetchSchedule(source: TimeSource, today: string): Promise<
     let settings: unknown;
     try { settings = await res.json(); } catch { throw new SyncError('The ICOPC schedule could not be read.'); }
     return parseIcopc(settings, today);
+  }
+  if (source.provider === 'mohid') {
+    return parseMohid(await getPage(`${sourceUrl(source)}/masjid/widget/api/index/?m=prayertimings`), today);
   }
   if (source.provider === 'masjidbox') {
     const week = parseMasjidBox(await getPage(sourceUrl(source)));

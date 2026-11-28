@@ -46,7 +46,7 @@ interface Props {
 }
 
 const LABEL: Record<Prayer, string> = { fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', isha: 'Isha' };
-const PROVIDER: Record<Source['provider'], string> = { themasjidapp: 'themasjidapp.org', athanplus: 'AthanPlus', masjidbox: 'MasjidBox', mawaqit: 'Mawaqit', icopc: "ICOPC's app" };
+const PROVIDER: Record<Source['provider'], string> = { themasjidapp: 'themasjidapp.org', athanplus: 'AthanPlus', masjidbox: 'MasjidBox', mawaqit: 'Mawaqit', icopc: "ICOPC's app", mohid: 'Mohid' };
 
 const day = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -213,8 +213,9 @@ export function TimeSyncPanel({ mosque, onMosqueUpdated }: Props) {
               <p className="text-gray-600 dark:text-white/60 leading-relaxed">
                 If your masjid publishes its timetable through <strong className="font-medium">themasjidapp.org</strong>,{' '}
                 <strong className="font-medium">AthanPlus (Masjidal)</strong>,{' '}
-                <strong className="font-medium">MasjidBox</strong> or{' '}
-                <strong className="font-medium">Mawaqit</strong>, Daimun can follow it: today's times are kept
+                <strong className="font-medium">MasjidBox</strong>,{' '}
+                <strong className="font-medium">Mawaqit</strong> or{' '}
+                <strong className="font-medium">Mohid</strong>, Daimun can follow it: today's times are kept
                 in step, and upcoming changes are scheduled so the community gets a heads-up the day before.
               </p>
 

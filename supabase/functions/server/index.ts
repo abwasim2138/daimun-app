@@ -420,7 +420,7 @@ app.post('/mosques/:id/timesync/preview', requireAuth, requireMosqueAccess('id')
     if (!source) {
       return c.json({
         error: body.link
-          ? "That link isn't one we can read yet. Supported: themasjidapp.org, AthanPlus (Masjidal), MasjidBox and Mawaqit timetables, and ICOPC's own app."
+          ? "That link isn't one we can read yet. Supported: themasjidapp.org, AthanPlus (Masjidal), MasjidBox Mawaqit and Mohid timetables, and ICOPC's own app."
           : "We couldn't find a supported prayer-times service on this masjid's website. Paste the link to its timetable instead.",
       }, 400);
     }
