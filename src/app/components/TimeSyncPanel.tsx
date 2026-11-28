@@ -46,7 +46,7 @@ interface Props {
 }
 
 const LABEL: Record<Prayer, string> = { fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', isha: 'Isha' };
-const PROVIDER: Record<Source['provider'], string> = { themasjidapp: 'themasjidapp.org', athanplus: 'AthanPlus', masjidbox: 'MasjidBox', mawaqit: 'Mawaqit' };
+const PROVIDER: Record<Source['provider'], string> = { themasjidapp: 'themasjidapp.org', athanplus: 'AthanPlus', masjidbox: 'MasjidBox', mawaqit: 'Mawaqit', icopc: "ICOPC's app" };
 
 const day = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });

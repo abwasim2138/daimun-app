@@ -17,7 +17,12 @@
 export type SyncPrayer = 'fajr' | 'dhuhr' | 'asr' | 'isha';
 export const SYNC_PRAYERS: readonly SyncPrayer[] = ['fajr', 'dhuhr', 'asr', 'isha'];
 
-export type Provider = 'themasjidapp' | 'athanplus' | 'masjidbox' | 'mawaqit';
+export const PROVIDERS = ['themasjidapp', 'athanplus', 'masjidbox', 'mawaqit', 'icopc'] as const;
+export type Provider = (typeof PROVIDERS)[number];
+
+/** A source as sent by the app or saved in config: a known provider and a plain id. */
+export const isValidSource = (s: any): s is TimeSource =>
+  !!s && (PROVIDERS as readonly string[]).includes(s.provider) && /^[A-Za-z0-9_-]+$/.test(String(s.id));
 export interface TimeSource {
   provider: Provider;
   id: string;
@@ -134,6 +139,8 @@ export function findSource(text: string): TimeSource | null {
   if (mw && !/^(?:w|m|mosque|search|login|register|download|about|contact)$/i.test(mw[1])) {
     return { provider: 'mawaqit', id: mw[1].toLowerCase() };
   }
+  // Islamic Center of Polk County runs its own prayer-times app
+  if (/\b(?:app\.)?icopc\.org\b/i.test(text)) return { provider: 'icopc', id: 'icopc' };
   return null;
 }
 
@@ -141,6 +148,7 @@ export function sourceUrl(s: TimeSource): string {
   if (s.provider === 'themasjidapp') return `https://themasjidapp.org/${encodeURIComponent(s.id)}/prayers`;
   if (s.provider === 'masjidbox') return `https://masjidbox.com/prayer-times/${encodeURIComponent(s.id)}`;
   if (s.provider === 'mawaqit') return `https://mawaqit.net/en/${encodeURIComponent(s.id)}`;
+  if (s.provider === 'icopc') return 'https://app.icopc.org/#prayers';
   return `https://timing.athanplus.com/masjid/widgets/monthly?masjid_id=${encodeURIComponent(s.id)}&theme=2`;
 }
 
@@ -257,7 +265,7 @@ function clock12(iso: unknown): string | undefined {
  */
 export function parseMasjidBox(html: string): SourceSchedule {
   const m = html.match(/window\.REDUX_STATE\s*=\s*'([^']*)'/);
-  if (!m) throw new SyncError('Could not find the schedule on the page — its layout may have changed.');
+  if (!m) return parseMasjidBoxStream(html);
   let athany: any;
   try {
     // The state is URL-encoded, and its Arabic text uses %uXXXX escapes that
@@ -287,6 +295,48 @@ export function parseMasjidBox(html: string): SourceSchedule {
     days.push({ date, iqama, adhan });
   }
   return { label: 'MasjidBox', days, lastUpdated: athany.settingLastUpdated };
+}
+
+/**
+ * The newer MasjidBox page (Nov 2026) streams the same week as a JavaScript
+ * object literal rather than JSON: `timetable:$R[18]=[$R[19]={fajr:"…",
+ * date:"…", …, iqamah:$R[22]={fajr:"…", …}}, …]`. Each day's adhan times come
+ * before its iqamah object, so read day by day up to each `iqamah:`.
+ */
+export function parseMasjidBoxStream(html: string): SourceSchedule {
+  const start = html.indexOf('timetable:$R');
+  if (start < 0) throw new SyncError('Could not find the schedule on the page — its layout may have changed.');
+  const end = html.indexOf('isStale:', start);
+  const tt = html.slice(start, end > 0 ? end : undefined);
+  if (end > 0 && /^isStale:(?:!0|true)/.test(html.slice(end))) {
+    throw new SyncError("MasjidBox marks this masjid's times as out of date, so nothing was changed.");
+  }
+  const fields = (text: string) => {
+    const out: Record<string, string> = {};
+    for (const f of text.matchAll(/(?:^|[{,])(fajr|dhuhr|asr|isha|date):"([^"]+)"/g)) out[f[1]] ??= f[2];
+    return out;
+  };
+  const days: SourceDay[] = [];
+  let from = 0;
+  for (const iq of tt.matchAll(/iqamah:\$R\[\d+\]=\{([^}]*)\}/g)) {
+    const before = fields(tt.slice(from, iq.index));
+    from = iq.index! + iq[0].length;
+    const date = before.date?.slice(0, 10) ?? '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const after = fields(`{${iq[1]}`);
+    const iqama: SourceDay['iqama'] = {};
+    const adhan: NonNullable<SourceDay['adhan']> = {};
+    for (const p of SYNC_PRAYERS) {
+      const i = clock12(after[p]);
+      if (i) iqama[p] = i;
+      const a = clock12(before[p]);
+      if (a) adhan[p] = a;
+    }
+    days.push({ date, iqama, adhan });
+  }
+  if (!days.length) throw new SyncError('The page has no prayer schedule.');
+  const updated = html.slice(end > 0 ? end : 0).match(/settingLastUpdated:"([^"]+)"/)?.[1];
+  return { label: 'MasjidBox', days, lastUpdated: updated };
 }
 
 // ── Mawaqit ──────────────────────────────────────────────────────────────
@@ -365,6 +415,33 @@ export function parseMawaqit(html: string, from: string, days = LOOKAHEAD_DAYS):
   return { label: 'Mawaqit', days: out };
 }
 
+// ── ICOPC (Islamic Center of Polk County) ────────────────────────────────
+
+const ICOPC_SETTINGS = 'https://app.icopc.org/prayer-settings.php';
+
+/**
+ * ICOPC's own app keeps its current iqama times in one settings file:
+ * iqamah = [fajr, dhuhr, asr, maghrib, isha] as "HH:MM" (24h), each with a
+ * rule. Only today is known — upcoming changes aren't published ahead in a
+ * readable form — so the sync keeps today's times current and nothing more.
+ */
+export function parseIcopc(settings: any, today: string): SourceSchedule {
+  const times: unknown = settings?.iqamah;
+  const rules: unknown = settings?.iqamah_rules;
+  if (!Array.isArray(times) || times.length < 5) throw new SyncError('The ICOPC schedule has no iqama times.');
+  if (settings?.ramadan?.enabled === true) {
+    throw new SyncError("ICOPC is on its Ramadan schedule, so nothing was changed. It resumes after Ramadan.");
+  }
+  const slot: Record<SyncPrayer, number> = { fajr: 0, dhuhr: 1, asr: 2, isha: 4 };
+  const iqama: SourceDay['iqama'] = {};
+  for (const p of SYNC_PRAYERS) {
+    const rule = Array.isArray(rules) ? rules[slot[p]] : 'fixed';
+    const mins = minutesOf(times[slot[p]]);
+    if (rule === 'fixed' && mins !== null) iqama[p] = clockOf(mins);
+  }
+  return { label: 'ICOPC', days: [{ date: today, iqama }] };
+}
+
 // ── Fetching ─────────────────────────────────────────────────────────────
 
 export async function fetchSchedule(source: TimeSource, today: string): Promise<SourceSchedule> {
@@ -375,6 +452,13 @@ export async function fetchSchedule(source: TimeSource, today: string): Promise<
   }
   if (source.provider === 'mawaqit') {
     return parseMawaqit(await getPage(sourceUrl(source)), today);
+  }
+  if (source.provider === 'icopc') {
+    const res = await fetch(ICOPC_SETTINGS, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } });
+    if (!res.ok) throw new SyncError(`The schedule page returned an error (HTTP ${res.status}).`);
+    let settings: unknown;
+    try { settings = await res.json(); } catch { throw new SyncError('The ICOPC schedule could not be read.'); }
+    return parseIcopc(settings, today);
   }
   if (source.provider === 'masjidbox') {
     const week = parseMasjidBox(await getPage(sourceUrl(source)));
