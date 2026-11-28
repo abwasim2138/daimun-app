@@ -2,6 +2,7 @@ import { motion } from 'motion/react';
 import { GetAppPanel } from './GetAppPanel';
 import heroEvents from '../assets/hero-events.png';
 import heroDetail from '../assets/hero-detail.png';
+import { heroPalette } from '../utils/heroPalette';
 
 // Fixed positions/delays for the ambient starfield — hand-placed rather than
 // randomized so they read as intentional (a few near the phone, none over the
@@ -18,6 +19,8 @@ const STARS = [
 
 interface DesktopHeroProps {
   mosqueCount?: number;
+  /** current prayer window: the hero takes its colours (see heroPalette) */
+  prayerWindow?: string;
 }
 
 /**
@@ -31,7 +34,8 @@ interface DesktopHeroProps {
  * critical mobile bundle. Colors follow the site's light/dark theme via
  * Tailwind `dark:` variants rather than a fixed palette.
  */
-export function DesktopHero({ mosqueCount }: DesktopHeroProps) {
+export function DesktopHero({ mosqueCount, prayerWindow }: DesktopHeroProps) {
+  const pal = heroPalette(prayerWindow);
   // Pulled up behind the sticky header (-117px = its rendered height) and
   // padded back down so the gradient reaches the very top of the page while
   // the actual content stays visually in the same place.
@@ -39,31 +43,33 @@ export function DesktopHero({ mosqueCount }: DesktopHeroProps) {
     <div className="hidden lg:block relative overflow-hidden -mt-[117px] pt-[117px]">
       <div
         className="absolute inset-0 dark:hidden"
-        style={{ background: 'linear-gradient(135deg, #fdfdfb, #f6f2ea, #ede5d8)' }}
+        style={{ background: pal.lightBg }}
         aria-hidden="true"
       />
       <div
         className="absolute inset-0 hidden dark:block"
-        style={{ background: 'linear-gradient(135deg, #12182a, #151c33, #0b0f1a)' }}
+        style={{ background: pal.darkBg }}
         aria-hidden="true"
       />
 
       {/* Drifting aurora blobs */}
       <motion.div
-        className="absolute -top-32 -right-20 w-[480px] h-[480px] rounded-full bg-amber-500/10 blur-3xl pointer-events-none"
+        className="absolute -top-32 -right-20 w-[480px] h-[480px] rounded-full blur-3xl pointer-events-none"
+        style={{ background: `rgba(${pal.glowA},0.12)` }}
         animate={{ x: [0, 30, 0], y: [0, 20, 0] }}
         transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
         aria-hidden="true"
       />
       <motion.div
-        className="absolute -bottom-40 -left-20 w-[380px] h-[380px] rounded-full bg-emerald-500/10 blur-3xl pointer-events-none"
+        className="absolute -bottom-40 -left-20 w-[380px] h-[380px] rounded-full blur-3xl pointer-events-none"
+        style={{ background: `rgba(${pal.glowB},0.12)` }}
         animate={{ x: [0, -20, 0], y: [0, -25, 0] }}
         transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut', delay: 1 }}
         aria-hidden="true"
       />
 
-      {/* Twinkling stars — night-sky texture, dark mode only */}
-      <div className="hidden dark:block">
+      {/* Twinkling stars — night-sky texture, dark mode only, and only when it's dark outside */}
+      <div className={pal.night ? 'hidden dark:block' : 'hidden'}>
         {STARS.map((s, i) => (
           <motion.span
             key={i}
@@ -77,7 +83,7 @@ export function DesktopHero({ mosqueCount }: DesktopHeroProps) {
       </div>
 
       {/* Glowing horizon line instead of a flat border */}
-      <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-amber-500/40 dark:via-amber-400/30 to-transparent" aria-hidden="true" />
+      <div className="absolute inset-x-0 bottom-0 h-px" style={{ background: `linear-gradient(90deg, transparent, rgba(${pal.glowA},0.45), transparent)` }} aria-hidden="true" />
 
       <div className="relative max-w-6xl mx-auto px-10 py-20 grid grid-cols-1 xl:grid-cols-[1.1fr_0.9fr] gap-14 items-center">
         <div>
@@ -87,7 +93,7 @@ export function DesktopHero({ mosqueCount }: DesktopHeroProps) {
             transition={{ duration: 0.6, ease: [0.25, 0.1, 0.25, 1] }}
           >
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md border border-black/10 dark:border-white/15 mb-6">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: pal.accent }} />
               <span className="text-xs text-gray-600 dark:text-white/70 tracking-wide">
                 {mosqueCount ? `${mosqueCount} masajid and counting` : 'Free · Community-driven'}
               </span>
@@ -120,7 +126,7 @@ export function DesktopHero({ mosqueCount }: DesktopHeroProps) {
           transition={{ duration: 0.7, delay: 0.25, ease: [0.25, 0.1, 0.25, 1] }}
           className="relative flex justify-center xl:justify-end"
         >
-          <div className="absolute w-[320px] h-[320px] rounded-full bg-gradient-to-br from-amber-400/20 via-transparent to-emerald-400/10 blur-3xl pointer-events-none" aria-hidden="true" />
+          <div className="absolute w-[320px] h-[320px] rounded-full blur-3xl pointer-events-none" style={{ background: `linear-gradient(135deg, rgba(${pal.glowA},0.22), transparent, rgba(${pal.glowB},0.12))` }} aria-hidden="true" />
 
           <motion.div
             className="relative"
@@ -145,7 +151,7 @@ export function DesktopHero({ mosqueCount }: DesktopHeroProps) {
               transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut', delay: 1 }}
             >
               <p className="text-[10px] text-gray-400 dark:text-white/40 uppercase tracking-wide">Reminder set</p>
-              <p className="text-sm text-amber-600 dark:text-amber-300 font-semibold">15 min before Isha</p>
+              <p className="text-sm font-semibold" style={{ color: pal.accent }}>15 min before Isha</p>
             </motion.div>
           </motion.div>
         </motion.div>

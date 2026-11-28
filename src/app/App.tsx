@@ -1985,7 +1985,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
       {showHero && (
         <Suspense fallback={null}>
-          <DesktopHero mosqueCount={mosques.length} />
+          <DesktopHero mosqueCount={mosques.length} prayerWindow={prayerTheme.window} />
         </Suspense>
       )}
 
@@ -2140,7 +2140,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 {/* Mini hero — mobile/tablet only; desktop gets the full hero above the header */}
                 {!searchQuery && showHero && (
                   <div className={`lg:hidden ${!hasAnimatedRef.current ? 'animate-card-enter' : ''}`} style={!hasAnimatedRef.current ? { animationDelay: '160ms' } : undefined}>
-                    <MobileMiniHero mosqueCount={mosques.length} />
+                    <MobileMiniHero mosqueCount={mosques.length} prayerWindow={prayerTheme.window} />
                   </div>
                 )}
 

@@ -1,9 +1,12 @@
 import { Smartphone } from 'lucide-react';
 import { AppStoreBadge } from './AppStoreBadge';
 import { navigate } from '../utils/router';
+import { heroPalette } from '../utils/heroPalette';
 
 interface MobileMiniHeroProps {
   mosqueCount?: number;
+  /** current prayer window: the card takes its colours (see heroPalette) */
+  prayerWindow?: string;
 }
 
 /**
@@ -11,17 +14,18 @@ interface MobileMiniHeroProps {
  * glass language and app pitch, but no side-by-side phone mockup (no room
  * for it below `lg`) and no QR (pointless to scan your own screen).
  */
-export function MobileMiniHero({ mosqueCount }: MobileMiniHeroProps) {
+export function MobileMiniHero({ mosqueCount, prayerWindow }: MobileMiniHeroProps) {
+  const pal = heroPalette(prayerWindow);
   return (
     <div className="lg:hidden relative overflow-hidden rounded-2xl mb-4">
       <div
         className="absolute inset-0 dark:hidden"
-        style={{ background: 'linear-gradient(135deg, #fdfdfb, #f6f2ea, #ede5d8)' }}
+        style={{ background: pal.lightBg }}
         aria-hidden="true"
       />
       <div
         className="absolute inset-0 hidden dark:block"
-        style={{ background: 'linear-gradient(135deg, #12182a, #151c33, #0b0f1a)' }}
+        style={{ background: pal.darkBg }}
         aria-hidden="true"
       />
       {/* Soft glows via radial-gradient rather than a blurred solid circle —
@@ -30,18 +34,18 @@ export function MobileMiniHero({ mosqueCount }: MobileMiniHeroProps) {
           square edge poking past the rounded corner. */}
       <div
         className="absolute -top-10 -right-10 w-40 h-40 pointer-events-none"
-        style={{ background: 'radial-gradient(circle, rgba(245,158,11,0.18), transparent 70%)' }}
+        style={{ background: `radial-gradient(circle, rgba(${pal.glowA},0.22), transparent 70%)` }}
         aria-hidden="true"
       />
       <div
         className="absolute -bottom-10 -left-10 w-32 h-32 pointer-events-none"
-        style={{ background: 'radial-gradient(circle, rgba(16,185,129,0.18), transparent 70%)' }}
+        style={{ background: `radial-gradient(circle, rgba(${pal.glowB},0.2), transparent 70%)` }}
         aria-hidden="true"
       />
 
       <div className="relative p-5">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] border border-black/10 dark:border-white/15 mb-3">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
+          <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: pal.accent }} />
           <span className="text-[11px] text-gray-600 dark:text-white/70 tracking-wide">
             {mosqueCount ? `${mosqueCount} masajid and counting` : 'Free · Community-driven'}
           </span>
