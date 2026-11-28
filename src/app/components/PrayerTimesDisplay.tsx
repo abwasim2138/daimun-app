@@ -1,4 +1,5 @@
 import { CalculatedIqamaTimes } from '../utils/iqamaCalculator';
+import { timeToMinutes } from '../utils/prayerTimes';
 
 interface PrayerTimesDisplayProps {
   times: CalculatedIqamaTimes;
@@ -10,13 +11,20 @@ interface PrayerTimesDisplayProps {
 export function PrayerTimesDisplay({ times, nextPrayerName, showAdhan = true, offeredPrayers }: PrayerTimesDisplayProps) {
   const today = new Date();
   const isFriday = today.getDay() === 5;
+  // On Friday, Jumuah stands in for Dhuhr until it's over (45 min after the last khutbah starts,
+  // enough for the khutbah and the prayer); after that, and at masajid without Jumuah, show Dhuhr.
+  const jumuahList = times.jumuah ? (Array.isArray(times.jumuah) ? times.jumuah : [times.jumuah]) : [];
+  const nowMin = today.getHours() * 60 + today.getMinutes();
+  const lastKhutbah = Math.max(-1, ...jumuahList.map((j) => timeToMinutes(j.khutbah)).filter((m) => m > 0));
+  const jumuahOver = lastKhutbah < 0 || nowMin >= lastKhutbah + 45;
+  const showDhuhr = !isFriday || jumuahOver;
 
   // Helper: check if a prayer is offered (all offered if field is undefined/empty)
   const isOffered = (key: string) => !offeredPrayers || offeredPrayers.length === 0 || offeredPrayers.includes(key as any);
 
   const prayers = [
     ...(isOffered('fajr') ? [{ name: 'Fajr', key: 'fajr', adhan: times.fajr.adhan, iqama: times.fajr.iqama }] : []),
-    ...(!isFriday && isOffered('dhuhr') ? [{ name: 'Dhuhr', key: 'dhuhr', adhan: times.dhuhr.adhan, iqama: times.dhuhr.iqama }] : []),
+    ...(showDhuhr && isOffered('dhuhr') ? [{ name: 'Dhuhr', key: 'dhuhr', adhan: times.dhuhr.adhan, iqama: times.dhuhr.iqama }] : []),
     ...(isOffered('asr') ? [{ name: 'Asr', key: 'asr', adhan: times.asr.adhan, iqama: times.asr.iqama }] : []),
     ...(isOffered('maghrib') ? [{ name: 'Maghrib', key: 'maghrib', adhan: times.maghrib.adhan, iqama: times.maghrib.iqama }] : []),
     ...(isOffered('isha') ? [{ name: 'Isha', key: 'isha', adhan: times.isha.adhan, iqama: times.isha.iqama }] : []),
