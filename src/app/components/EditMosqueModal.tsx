@@ -1,6 +1,6 @@
 import { toast } from 'sonner@2.0.3';
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { X, MapPin, Pencil, Trash2, Plus, Bell, Calendar, Clock, Edit, Moon, ExternalLink, Upload, Image, Loader, PartyPopper } from 'lucide-react';
+import { X, ChevronDown, MapPin, Pencil, Trash2, Plus, Bell, Calendar, Clock, Edit, Moon, ExternalLink, Upload, Image, Loader, PartyPopper } from 'lucide-react';
 import { Mosque, IqamaTime, JumuahTime, Event, Announcement, RamadanProgram, EidInfo, ScheduledTimeChange } from '../App';
 import { PrayerTimePicker } from './PrayerTimePicker';
 import { parseLocalDate } from '../utils/dateUtils';
@@ -10,6 +10,26 @@ import { recordPrayerAdjustment, serializeIqamaConfig } from '../utils/adminSugg
 import { calculatePrayerTimes, formatPrayerTime } from '../utils/prayerTimes';
 import { validateAllIqamaTimes } from '../utils/iqamaValidation';
 import { traceImageToSvg, svgByteSize } from '../utils/imageToSvg';
+import { toHijri } from 'hijri-converter';
+import { SYNC_PROVIDER_NAME } from '../utils/syncSource';
+
+/** A collapsible card. Content stays mounted when closed, so nothing typed is lost. */
+function Section({ title, summary, defaultOpen = false, children }: { title: string; summary?: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="rounded-2xl bg-white dark:bg-[#1C1C1C] border border-gray-200/80 dark:border-white/[0.08]">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="w-full flex items-center gap-3 px-4 py-3.5 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[16px] font-semibold text-gray-900 dark:text-white">{title}</span>
+          {summary && <span className="block mt-0.5 text-[13px] text-gray-500 dark:text-white/45 truncate">{summary}</span>}
+        </span>
+        <ChevronDown className={`w-5 h-5 flex-shrink-0 text-gray-400 dark:text-white/35 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      <div hidden={!open} className="px-4 pb-4 space-y-4">{children}</div>
+    </section>
+  );
+}
+
 
 interface EditMosqueModalProps {
   mosque: Mosque;
@@ -402,22 +422,388 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
     }));
   };
 
+  // ── One-line summaries for the collapsed sections ──
+  const syncSource = mosque.timeSync?.enabled ? mosque.timeSync.source : undefined;
+  const iqamaSummary = syncSource
+    ? `Auto-synced from ${SYNC_PROVIDER_NAME[syncSource.provider]}`
+    : 'Daily iqama and Jumuah times';
+  const todayStr = (() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; })();
+  const upcomingChanges = (mosque.scheduledTimeChanges || []).filter((c) => (c.endDate || c.startDate || '').slice(0, 10) >= todayStr).length;
+  const changesSummary = upcomingChanges ? `${upcomingChanges} coming up or active` : 'None scheduled';
+  const eventsSummary = mosque.events.length ? `${mosque.events.length} event${mosque.events.length !== 1 ? 's' : ''}` : 'No events yet';
+  const rp = mosque.ramadanProgram;
+  const ramadanSummary = rp && (rp.tarawih || rp.iftarProvided || rp.itikaf || rp.qiyam || rp.khatmQuran) ? 'Set up' : 'Not set up';
+  const eidSummary = mosque.eidInfo?.prayerTimes?.length ? `Eid prayer: ${mosque.eidInfo.prayerTimes.join(', ')}` : 'Not set up';
+  const inRamadanSeason = (() => {
+    const n = new Date(); const h = toHijri(n.getFullYear(), n.getMonth() + 1, n.getDate());
+    return (h.hm === 8 && h.hd >= 15) || h.hm === 9 || (h.hm === 10 && h.hd <= 3);
+  })();
+
   const formContent = (
     <>
+      {!asPage && (
       <div className="sticky top-0 bg-white dark:bg-[#1C1C1C] border-b border-gray-200 dark:border-white/[0.1] px-4 py-3 flex items-center justify-between backdrop-blur-sm">
-        <h2 className="font-medium text-gray-900 dark:text-white">Edit Masjid</h2>
-        {!asPage && (
-          <button
-            onClick={onClose}
-            className="p-1 hover:bg-gray-100 dark:hover:bg-white/[0.08] rounded"
-            aria-label="Close"
-          >
-            <X className="w-5 h-5 text-gray-900 dark:text-white/80" />
-          </button>
-        )}
-      </div>
+          <h2 className="font-medium text-gray-900 dark:text-white">Edit Masjid</h2>
+          {!asPage && (
+            <button
+              onClick={onClose}
+              className="p-1 hover:bg-gray-100 dark:hover:bg-white/[0.08] rounded"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5 text-gray-900 dark:text-white/80" />
+            </button>
+          )}
+        </div>
+      )}
 
-      <form onSubmit={handleSubmit} className="p-4 space-y-4">
+      <form onSubmit={handleSubmit} className={asPage ? "space-y-3" : "p-4 space-y-4"}>
+        <Section title="Iqama times" summary={iqamaSummary} defaultOpen>
+        <div>
+          <p className="text-xs text-gray-500 dark:text-white/40 mb-3">
+            Toggle off prayers this masjid does not hold. Fajr & Isha are always required.
+          </p>
+
+          {/* Offered prayers toggles — only for the optional middle three */}
+          <div className="flex items-center gap-2 mb-4 flex-wrap">
+            {(['dhuhr', 'asr', 'maghrib'] as const).map(prayer => {
+              const labels = { dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib' };
+              const active = offeredPrayers.has(prayer);
+              return (
+                <button
+                  key={prayer}
+                  type="button"
+                  onClick={() => toggleOfferedPrayer(prayer)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all active:scale-95 ${
+                    active
+                      ? 'bg-gray-900 dark:bg-white/[0.15] text-white border-gray-900 dark:border-white/[0.25]'
+                      : 'bg-gray-100 dark:bg-white/[0.04] text-gray-400 dark:text-white/30 border-gray-200 dark:border-white/[0.08] line-through'
+                  }`}
+                >
+                  {labels[prayer]}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active scheduled override banner */}
+          {(() => {
+            const now = new Date();
+            now.setHours(0, 0, 0, 0);
+            const activeOverrides = (mosque.scheduledTimeChanges || []).filter(c => {
+              const start = parseLocalDate(c.startDate); start.setHours(0, 0, 0, 0);
+              if (start > now) return false;
+              if (c.endDate) {
+                const end = parseLocalDate(c.endDate); end.setHours(23, 59, 59, 999);
+                return now <= end;
+              }
+              return true;
+            });
+            if (activeOverrides.length === 0) return null;
+            const prayerLabels: Record<string,string> = { fajr:'Fajr', dhuhr:'Dhuhr', asr:'Asr', maghrib:'Maghrib', isha:'Isha', jumuah:'Jumuah' };
+            return (
+              <div className="mb-3 p-2.5 bg-amber-50 dark:bg-amber-950/15 border border-amber-200 dark:border-amber-800/30 rounded-xl">
+                <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                  <strong>Note:</strong> Scheduled overrides are active for{' '}
+                  {activeOverrides.map(c => prayerLabels[c.prayer]).filter((v,i,a) => a.indexOf(v) === i).join(', ')}.
+                  The times shown below are base times. The detail page shows the overridden times.
+                </p>
+              </div>
+            );
+          })()}
+
+          <div className="space-y-3">
+            <PrayerTimePicker
+              label="Fajr"
+              value={formData.fajr}
+              onChange={(value) => handlePrayerTimeChange('fajr', value)}
+              required
+              prayerKey="fajr"
+              adhanTime={adhanTimeStrings.fajr}
+            />
+            {offeredPrayers.has('dhuhr') && (
+              <PrayerTimePicker
+                label="Dhuhr"
+                value={formData.dhuhr}
+                onChange={(value) => handlePrayerTimeChange('dhuhr', value)}
+                required
+                prayerKey="dhuhr"
+                adhanTime={adhanTimeStrings.dhuhr}
+              />
+            )}
+            {offeredPrayers.has('asr') && (
+              <PrayerTimePicker
+                label="Asr"
+                value={formData.asr}
+                onChange={(value) => handlePrayerTimeChange('asr', value)}
+                required
+                prayerKey="asr"
+                adhanTime={adhanTimeStrings.asr}
+              />
+            )}
+            {offeredPrayers.has('maghrib') && (
+              <PrayerTimePicker
+                label="Maghrib"
+                value={formData.maghrib}
+                onChange={(value) => handlePrayerTimeChange('maghrib', value)}
+                required
+                prayerKey="maghrib"
+                adhanTime={adhanTimeStrings.maghrib}
+              />
+            )}
+            <PrayerTimePicker
+              label="Isha"
+              value={formData.isha}
+              onChange={(value) => handlePrayerTimeChange('isha', value)}
+              required
+              prayerKey="isha"
+              adhanTime={adhanTimeStrings.isha}
+            />
+            {formData.jumuahPrayers.map((jumuah, index) => (
+              <div key={index} className="space-y-2">
+                <PrayerTimePicker
+                  label="Jumuah Khutbah"
+                  value={jumuah.khutbah}
+                  onChange={(value) => handleJumuahTimeChange(index, 'khutbah', value)}
+                  required
+                  prayerKey="jumuah"
+                  adhanTime={adhanTimeStrings.dhuhr}
+                />
+              </div>
+            ))}
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={addJumuahPrayer}
+                className="flex items-center gap-1.5 px-2 py-1.5 bg-gray-900 dark:bg-white/[0.15] text-white dark:text-white rounded-lg text-xs font-medium active:scale-95 transition-transform hover:bg-gray-800 dark:hover:bg-white/[0.2]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Jumuah Prayer
+              </button>
+              {formData.jumuahPrayers.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => removeJumuahPrayer(formData.jumuahPrayers.length - 1)}
+                  className="flex items-center gap-1.5 px-2 py-1.5 text-gray-500 dark:text-white/50 hover:text-red-600 dark:hover:text-red-400 rounded-lg text-xs transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remove Jumuah Prayer
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        </Section>
+
+        <Section title="Scheduled changes" summary={changesSummary} defaultOpen={upcomingChanges > 0}>
+        {/* Scheduled Time Changes Section */}
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <p className="text-xs text-gray-500 dark:text-white/45">Future iqama changes. Saved as soon as you add them.</p>
+            </div>
+            {onAddScheduledTimeChange && (
+              <button
+                type="button"
+                onClick={() => onAddScheduledTimeChange(mosque.id)}
+                className="flex items-center gap-1.5 px-2 py-1.5 bg-gray-900 dark:bg-white/[0.15] text-white dark:text-white rounded-lg text-xs font-medium active:scale-95 transition-transform hover:bg-gray-800 dark:hover:bg-white/[0.2]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Manage Schedules
+              </button>
+            )}
+          </div>
+          
+          {(() => {
+            const PRAYER_LABELS: Record<string, string> = {
+              fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib', isha: 'Isha', jumuah: 'Jumuah'
+            };
+            // Filter to pending changes only (startDate > today)
+            const now = new Date();
+            now.setHours(0, 0, 0, 0);
+            const pendingChanges = (mosque.scheduledTimeChanges || []).filter(change => {
+              const startDate = parseLocalDate(change.startDate);
+              startDate.setHours(0, 0, 0, 0);
+              return startDate > now;
+            });
+
+            // Group by reason|startDate|endDate
+            const groupMap = new Map<string, ScheduledTimeChange[]>();
+            for (const c of pendingChanges) {
+              const key = `${c.reason || ''}|${c.startDate}|${c.endDate || ''}`;
+              const arr = groupMap.get(key) || [];
+              arr.push(c);
+              groupMap.set(key, arr);
+            }
+            const groups = [...groupMap.entries()].map(([key, changes]) => ({
+              key,
+              label: changes[0].reason || 'Schedule Change',
+              startDate: changes[0].startDate,
+              endDate: changes[0].endDate,
+              changes,
+            }));
+
+            return groups.length === 0 ? (
+            <div className="text-center py-6 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-200 dark:border-blue-900/30">
+              <Clock className="w-8 h-8 mx-auto mb-2 text-blue-500 dark:text-blue-400" />
+              <p className="text-xs text-blue-700 dark:text-blue-400 font-medium mb-1">No scheduled changes</p>
+              <p className="text-xs text-blue-600 dark:text-blue-500/80 px-4">
+                Schedule iqama time changes in advance and they'll automatically update
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {groups.map(group => (
+                <div key={group.key} className="rounded-lg p-3 border bg-blue-50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-900/30">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <span className="text-xs font-semibold text-blue-800 dark:text-blue-300">
+                          {group.label}
+                        </span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-500 bg-blue-200 dark:bg-blue-900/30">
+                          Scheduled
+                        </span>
+                      </div>
+                      <p className="text-xs text-blue-700 dark:text-blue-400 mb-1.5">
+                        {parseLocalDate(group.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                        {group.endDate ? ` – ${parseLocalDate(group.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ' onward'}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.changes.map(c => (
+                          <span
+                            key={c.id}
+                            className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300"
+                          >
+                            {PRAYER_LABELS[c.prayer]} → {c.newTime}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      {onEditScheduledTimeChangeGroup && (
+                        <button
+                          type="button"
+                          onClick={() => onEditScheduledTimeChangeGroup(mosque.id, group.changes)}
+                          className="p-1.5 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/20 rounded active:scale-95 transition-all"
+                          aria-label="Edit scheduled change group"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                      {onDeleteAnnouncement && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            for (const c of group.changes) {
+                              await onDeleteAnnouncement(mosque.id, c.id);
+                            }
+                          }}
+                          className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded active:scale-95 transition-all"
+                          aria-label="Delete scheduled change group"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+          })()}
+        </div>
+
+        </Section>
+
+        <Section title="Events" summary={eventsSummary}>
+        {/* Events Section */}
+        {(mosque.events.length > 0 || onAddEvent) && (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs text-gray-500 dark:text-white/45">Saved as soon as you add or change one.</p>
+              {onAddEvent && (
+                <button
+                  type="button"
+                  onClick={() => onAddEvent(mosque.id)}
+                  className="flex items-center gap-1.5 px-2 py-1.5 bg-gray-900 dark:bg-white/[0.15] text-white dark:text-white rounded-lg text-xs font-medium active:scale-95 transition-transform hover:bg-gray-800 dark:hover:bg-white/[0.2]"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Event
+                </button>
+              )}
+            </div>
+            
+            {mosque.events.length === 0 ? (
+              <div className="text-center py-6 bg-gray-50 dark:bg-white/[0.05] rounded-lg border border-gray-100 dark:border-white/[0.1]">
+                <Calendar className="w-8 h-8 mx-auto mb-2 text-gray-400 dark:text-white/40" />
+                <p className="text-xs text-gray-600 dark:text-white/60">No events scheduled</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {sortEventsByProximity(mosque.events).map(event => (
+                  <div key={event.id} className="bg-gray-50 dark:bg-[#282828] rounded-lg p-3 border border-gray-200 dark:border-white/[0.1]">
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-medium text-gray-900 dark:text-white text-sm truncate">{event.title}</h4>
+                        <div className="text-xs text-gray-600 dark:text-white/65 mt-1">
+                          {event.recurring?.enabled ? (
+                            <>
+                              {event.recurring.frequency === 'daily' && (
+                                <div>Every day at {event.time}</div>
+                              )}
+                              {event.recurring.frequency === 'weekly' && event.recurring.dayOfWeek !== undefined && (
+                                <div>Every {getDayName(event.recurring.dayOfWeek)} at {event.time}</div>
+                              )}
+                              {event.recurring.frequency === 'monthly' && event.recurring.dayOfMonth !== undefined && (
+                                <div>Every month on day {event.recurring.dayOfMonth} at {event.time}</div>
+                              )}
+                              {event.recurring.frequency === 'nth-day' && event.recurring.nthWeek && event.recurring.nthDayOfWeek !== undefined && (
+                                <div>Every {formatNthDay(event.recurring.nthDayOfWeek, event.recurring.nthWeek)} at {event.time}</div>
+                              )}
+                            </>
+                          ) : (
+                            <div>
+                              {parseLocalDate(event.date).toLocaleDateString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric'
+                              })} at {event.time}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {onDeleteEvent && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteEvent(mosque.id, event.id)}
+                          className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded active:scale-95 transition-all ml-2 flex-shrink-0"
+                          aria-label="Delete event"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                      {onEditEvent && (
+                        <button
+                          type="button"
+                          onClick={() => onEditEvent(mosque.id, event)}
+                          className="p-1.5 text-gray-500 dark:text-white/50 hover:text-gray-900 dark:hover:text-white/80 rounded active:scale-95 transition-all ml-2 flex-shrink-0"
+                          aria-label="Edit event"
+                        >
+                          <Edit className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        </Section>
+
+        <Section title="Masjid details" summary={mosque.address || 'Name, address, links and calculation methods'}>
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-white/70 mb-1.5">Masjid Name *</label>
           <input
@@ -665,148 +1051,11 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
           </p>
         </div>
 
-        <div className="border-t border-gray-200 dark:border-white/[0.1] pt-4">
-          <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-1">Iqama Times</h3>
-          <p className="text-xs text-gray-500 dark:text-white/40 mb-3">
-            Toggle off prayers this masjid does not hold. Fajr & Isha are always required.
-          </p>
+        </Section>
 
-          {/* Offered prayers toggles — only for the optional middle three */}
-          <div className="flex items-center gap-2 mb-4 flex-wrap">
-            {(['dhuhr', 'asr', 'maghrib'] as const).map(prayer => {
-              const labels = { dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib' };
-              const active = offeredPrayers.has(prayer);
-              return (
-                <button
-                  key={prayer}
-                  type="button"
-                  onClick={() => toggleOfferedPrayer(prayer)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all active:scale-95 ${
-                    active
-                      ? 'bg-gray-900 dark:bg-white/[0.15] text-white border-gray-900 dark:border-white/[0.25]'
-                      : 'bg-gray-100 dark:bg-white/[0.04] text-gray-400 dark:text-white/30 border-gray-200 dark:border-white/[0.08] line-through'
-                  }`}
-                >
-                  {labels[prayer]}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active scheduled override banner */}
-          {(() => {
-            const now = new Date();
-            now.setHours(0, 0, 0, 0);
-            const activeOverrides = (mosque.scheduledTimeChanges || []).filter(c => {
-              const start = parseLocalDate(c.startDate); start.setHours(0, 0, 0, 0);
-              if (start > now) return false;
-              if (c.endDate) {
-                const end = parseLocalDate(c.endDate); end.setHours(23, 59, 59, 999);
-                return now <= end;
-              }
-              return true;
-            });
-            if (activeOverrides.length === 0) return null;
-            const prayerLabels: Record<string,string> = { fajr:'Fajr', dhuhr:'Dhuhr', asr:'Asr', maghrib:'Maghrib', isha:'Isha', jumuah:'Jumuah' };
-            return (
-              <div className="mb-3 p-2.5 bg-amber-50 dark:bg-amber-950/15 border border-amber-200 dark:border-amber-800/30 rounded-xl">
-                <p className="text-[11px] text-amber-800 dark:text-amber-300">
-                  <strong>Note:</strong> Scheduled overrides are active for{' '}
-                  {activeOverrides.map(c => prayerLabels[c.prayer]).filter((v,i,a) => a.indexOf(v) === i).join(', ')}.
-                  The times shown below are base times. The detail page shows the overridden times.
-                </p>
-              </div>
-            );
-          })()}
-
-          <div className="space-y-3">
-            <PrayerTimePicker
-              label="Fajr"
-              value={formData.fajr}
-              onChange={(value) => handlePrayerTimeChange('fajr', value)}
-              required
-              prayerKey="fajr"
-              adhanTime={adhanTimeStrings.fajr}
-            />
-            {offeredPrayers.has('dhuhr') && (
-              <PrayerTimePicker
-                label="Dhuhr"
-                value={formData.dhuhr}
-                onChange={(value) => handlePrayerTimeChange('dhuhr', value)}
-                required
-                prayerKey="dhuhr"
-                adhanTime={adhanTimeStrings.dhuhr}
-              />
-            )}
-            {offeredPrayers.has('asr') && (
-              <PrayerTimePicker
-                label="Asr"
-                value={formData.asr}
-                onChange={(value) => handlePrayerTimeChange('asr', value)}
-                required
-                prayerKey="asr"
-                adhanTime={adhanTimeStrings.asr}
-              />
-            )}
-            {offeredPrayers.has('maghrib') && (
-              <PrayerTimePicker
-                label="Maghrib"
-                value={formData.maghrib}
-                onChange={(value) => handlePrayerTimeChange('maghrib', value)}
-                required
-                prayerKey="maghrib"
-                adhanTime={adhanTimeStrings.maghrib}
-              />
-            )}
-            <PrayerTimePicker
-              label="Isha"
-              value={formData.isha}
-              onChange={(value) => handlePrayerTimeChange('isha', value)}
-              required
-              prayerKey="isha"
-              adhanTime={adhanTimeStrings.isha}
-            />
-            {formData.jumuahPrayers.map((jumuah, index) => (
-              <div key={index} className="space-y-2">
-                <PrayerTimePicker
-                  label="Jumuah Khutbah"
-                  value={jumuah.khutbah}
-                  onChange={(value) => handleJumuahTimeChange(index, 'khutbah', value)}
-                  required
-                  prayerKey="jumuah"
-                  adhanTime={adhanTimeStrings.dhuhr}
-                />
-              </div>
-            ))}
-            <div className="flex items-center justify-between">
-              <button
-                type="button"
-                onClick={addJumuahPrayer}
-                className="flex items-center gap-1.5 px-2 py-1.5 bg-gray-900 dark:bg-white/[0.15] text-white dark:text-white rounded-lg text-xs font-medium active:scale-95 transition-transform hover:bg-gray-800 dark:hover:bg-white/[0.2]"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Add Jumuah Prayer
-              </button>
-              {formData.jumuahPrayers.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => removeJumuahPrayer(formData.jumuahPrayers.length - 1)}
-                  className="flex items-center gap-1.5 px-2 py-1.5 text-gray-500 dark:text-white/50 hover:text-red-600 dark:hover:text-red-400 rounded-lg text-xs transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Remove Jumuah Prayer
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
+        <Section title="Ramadan program" summary={ramadanSummary} defaultOpen={inRamadanSeason}>
         {/* Ramadan Program Section */}
-        <div className="border-t border-gray-200 dark:border-white/[0.1] pt-4">
-          <div className="flex items-center gap-2 mb-3">
-            <Moon className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-            <h3 className="text-sm font-medium text-gray-900 dark:text-white">Ramadan Program</h3>
-          </div>
+        <div>
           <p className="text-xs text-gray-500 dark:text-white/50 mb-3">
             Configure your masjid's Ramadan offerings. This info appears on your card during Ramadan.
           </p>
@@ -1005,12 +1254,11 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
           </div>
         </div>
 
+        </Section>
+
+        <Section title="Eid" summary={eidSummary}>
         {/* Eid Info Section */}
-        <div className="border-t border-gray-200 dark:border-white/[0.1] pt-4">
-          <div className="flex items-center gap-2 mb-3">
-            <PartyPopper className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <h3 className="text-sm font-medium text-gray-900 dark:text-white">Eid Prayer Times & Info</h3>
-          </div>
+        <div>
           <p className="text-xs text-gray-500 dark:text-white/50 mb-3">
             Configure Eid prayer times and activities. This appears on the Eid times page.
           </p>
@@ -1193,210 +1441,10 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
           </div>
         </div>
 
-        {/* Scheduled Time Changes Section */}
-        <div className="border-t border-gray-200 dark:border-white/[0.1] pt-4">
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <h3 className="text-sm font-medium text-gray-900 dark:text-white">Scheduled Time Changes</h3>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Schedule future iqama time changes</p>
-            </div>
-            {onAddScheduledTimeChange && (
-              <button
-                type="button"
-                onClick={() => onAddScheduledTimeChange(mosque.id)}
-                className="flex items-center gap-1.5 px-2 py-1.5 bg-gray-900 dark:bg-white/[0.15] text-white dark:text-white rounded-lg text-xs font-medium active:scale-95 transition-transform hover:bg-gray-800 dark:hover:bg-white/[0.2]"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Manage Schedules
-              </button>
-            )}
-          </div>
-          
-          {(() => {
-            const PRAYER_LABELS: Record<string, string> = {
-              fajr: 'Fajr', dhuhr: 'Dhuhr', asr: 'Asr', maghrib: 'Maghrib', isha: 'Isha', jumuah: 'Jumuah'
-            };
-            // Filter to pending changes only (startDate > today)
-            const now = new Date();
-            now.setHours(0, 0, 0, 0);
-            const pendingChanges = (mosque.scheduledTimeChanges || []).filter(change => {
-              const startDate = parseLocalDate(change.startDate);
-              startDate.setHours(0, 0, 0, 0);
-              return startDate > now;
-            });
+        </Section>
 
-            // Group by reason|startDate|endDate
-            const groupMap = new Map<string, ScheduledTimeChange[]>();
-            for (const c of pendingChanges) {
-              const key = `${c.reason || ''}|${c.startDate}|${c.endDate || ''}`;
-              const arr = groupMap.get(key) || [];
-              arr.push(c);
-              groupMap.set(key, arr);
-            }
-            const groups = [...groupMap.entries()].map(([key, changes]) => ({
-              key,
-              label: changes[0].reason || 'Schedule Change',
-              startDate: changes[0].startDate,
-              endDate: changes[0].endDate,
-              changes,
-            }));
-
-            return groups.length === 0 ? (
-            <div className="text-center py-6 bg-blue-50 dark:bg-blue-900/10 rounded-lg border border-blue-200 dark:border-blue-900/30">
-              <Clock className="w-8 h-8 mx-auto mb-2 text-blue-500 dark:text-blue-400" />
-              <p className="text-xs text-blue-700 dark:text-blue-400 font-medium mb-1">No scheduled changes</p>
-              <p className="text-xs text-blue-600 dark:text-blue-500/80 px-4">
-                Schedule iqama time changes in advance and they'll automatically update
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {groups.map(group => (
-                <div key={group.key} className="rounded-lg p-3 border bg-blue-50 dark:bg-blue-900/10 border-blue-200 dark:border-blue-900/30">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <span className="text-xs font-semibold text-blue-800 dark:text-blue-300">
-                          {group.label}
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-500 bg-blue-200 dark:bg-blue-900/30">
-                          Scheduled
-                        </span>
-                      </div>
-                      <p className="text-xs text-blue-700 dark:text-blue-400 mb-1.5">
-                        {parseLocalDate(group.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        {group.endDate ? ` – ${parseLocalDate(group.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ' onward'}
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {group.changes.map(c => (
-                          <span
-                            key={c.id}
-                            className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300"
-                          >
-                            {PRAYER_LABELS[c.prayer]} → {c.newTime}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 flex-shrink-0">
-                      {onEditScheduledTimeChangeGroup && (
-                        <button
-                          type="button"
-                          onClick={() => onEditScheduledTimeChangeGroup(mosque.id, group.changes)}
-                          className="p-1.5 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/20 rounded active:scale-95 transition-all"
-                          aria-label="Edit scheduled change group"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                      )}
-                      {onDeleteAnnouncement && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            for (const c of group.changes) {
-                              await onDeleteAnnouncement(mosque.id, c.id);
-                            }
-                          }}
-                          className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded active:scale-95 transition-all"
-                          aria-label="Delete scheduled change group"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          );
-          })()}
-        </div>
-
-        {/* Events Section */}
-        {(mosque.events.length > 0 || onAddEvent) && (
-          <div className="border-t border-gray-200 dark:border-white/[0.1] pt-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-medium text-gray-900 dark:text-white">Events</h3>
-              {onAddEvent && (
-                <button
-                  type="button"
-                  onClick={() => onAddEvent(mosque.id)}
-                  className="flex items-center gap-1.5 px-2 py-1.5 bg-gray-900 dark:bg-white/[0.15] text-white dark:text-white rounded-lg text-xs font-medium active:scale-95 transition-transform hover:bg-gray-800 dark:hover:bg-white/[0.2]"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add Event
-                </button>
-              )}
-            </div>
-            
-            {mosque.events.length === 0 ? (
-              <div className="text-center py-6 bg-gray-50 dark:bg-white/[0.05] rounded-lg border border-gray-100 dark:border-white/[0.1]">
-                <Calendar className="w-8 h-8 mx-auto mb-2 text-gray-400 dark:text-white/40" />
-                <p className="text-xs text-gray-600 dark:text-white/60">No events scheduled</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {sortEventsByProximity(mosque.events).map(event => (
-                  <div key={event.id} className="bg-gray-50 dark:bg-[#282828] rounded-lg p-3 border border-gray-200 dark:border-white/[0.1]">
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1 min-w-0">
-                        <h4 className="font-medium text-gray-900 dark:text-white text-sm truncate">{event.title}</h4>
-                        <div className="text-xs text-gray-600 dark:text-white/65 mt-1">
-                          {event.recurring?.enabled ? (
-                            <>
-                              {event.recurring.frequency === 'daily' && (
-                                <div>Every day at {event.time}</div>
-                              )}
-                              {event.recurring.frequency === 'weekly' && event.recurring.dayOfWeek !== undefined && (
-                                <div>Every {getDayName(event.recurring.dayOfWeek)} at {event.time}</div>
-                              )}
-                              {event.recurring.frequency === 'monthly' && event.recurring.dayOfMonth !== undefined && (
-                                <div>Every month on day {event.recurring.dayOfMonth} at {event.time}</div>
-                              )}
-                              {event.recurring.frequency === 'nth-day' && event.recurring.nthWeek && event.recurring.nthDayOfWeek !== undefined && (
-                                <div>Every {formatNthDay(event.recurring.nthDayOfWeek, event.recurring.nthWeek)} at {event.time}</div>
-                              )}
-                            </>
-                          ) : (
-                            <div>
-                              {parseLocalDate(event.date).toLocaleDateString('en-US', {
-                                month: 'short',
-                                day: 'numeric',
-                                year: 'numeric'
-                              })} at {event.time}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      {onDeleteEvent && (
-                        <button
-                          type="button"
-                          onClick={() => onDeleteEvent(mosque.id, event.id)}
-                          className="p-1.5 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded active:scale-95 transition-all ml-2 flex-shrink-0"
-                          aria-label="Delete event"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                      {onEditEvent && (
-                        <button
-                          type="button"
-                          onClick={() => onEditEvent(mosque.id, event)}
-                          className="p-1.5 text-gray-500 dark:text-white/50 hover:text-gray-900 dark:hover:text-white/80 rounded active:scale-95 transition-all ml-2 flex-shrink-0"
-                          aria-label="Edit event"
-                        >
-                          <Edit className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="flex gap-3 pt-4">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200/80 dark:border-white/[0.08] bg-white/90 dark:bg-black/85 backdrop-blur-xl px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="max-w-2xl mx-auto flex gap-3">
           <button
             type="button"
             onClick={onClose}
@@ -1416,12 +1464,13 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
             )}
-            {isSaving ? 'Saving...' : 'Save Changes'}
+            {isSaving ? 'Saving...' : 'Save changes'}
           </button>
+          </div>
         </div>
 
-        {/* Subtle Delete Button */}
-        {onDelete && (
+        {/* Subtle Delete Button (the page puts its own at the very bottom) */}
+        {onDelete && !asPage && (
           <div className="pt-2 border-t border-gray-200 dark:border-white/[0.1]">
             <button
               type="button"
@@ -1437,10 +1486,14 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
   );
 
   return (
-    <div className={asPage ? "p-4" : "fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center p-4 z-50"}>
+    asPage ? (
+      <div>{formContent}</div>
+    ) : (
+    <div className="fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center p-4 z-50">
       <div className="bg-white dark:bg-[#1C1C1C] rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto relative">
         {formContent}
       </div>
     </div>
+    )
   );
 }

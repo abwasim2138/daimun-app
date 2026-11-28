@@ -8,6 +8,7 @@ import { AddAnnouncementModal } from './AddAnnouncementModal';
 import { AddScheduledTimeChangeModal } from './AddScheduledTimeChangeModal';
 import { EmbedCodePanel } from './EmbedCodePanel';
 import { TimeSyncPanel } from './TimeSyncPanel';
+import { AutoSyncBanner } from './AutoSyncBanner';
 import { projectId, publicAnonKey } from '../utils/supabase/info';
 import { API_URL } from '../utils/api';
 import { useAuth } from './AuthContext';
@@ -388,6 +389,19 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
 
       {/* Edit Form - Full Page without Modal Wrapper */}
       <div className="max-w-2xl mx-auto px-5 py-6">
+        {/* Auto-synced masjid: say so up front, with a link to the source */}
+        <div className="mb-3 empty:hidden">
+          <AutoSyncBanner
+            mosque={mosque}
+            onManage={() => {
+              const el = document.getElementById('auto-sync');
+              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              const toggle = el?.querySelector<HTMLButtonElement>('[data-timesync-toggle][aria-expanded="false"]');
+              toggle?.click();
+            }}
+          />
+        </div>
+
         <EditMosqueModal
           mosque={mosque}
           onClose={onBack}
@@ -412,7 +426,9 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
           asPage={true}
         />
 
-        <div className="mt-6">
+        {/* Tools: auto-sync settings and the website widget */}
+        <h2 className="mt-6 mb-2 px-1 text-[13px] uppercase tracking-wider font-semibold text-gray-400 dark:text-white/35">Tools</h2>
+        <div id="auto-sync" className="scroll-mt-24">
           <TimeSyncPanel mosque={mosque} onMosqueUpdated={setMosque} />
         </div>
 
@@ -426,6 +442,17 @@ export function EditPage({ mosqueId, onBack }: EditPageProps) {
                 : mosque.iqamaTimes?.jumuah ? 1 : 0
             }
           />
+        </div>
+
+        {/* Destructive action last, out of the way */}
+        <div className="mt-8 pb-28 text-center">
+          <button
+            type="button"
+            onClick={() => handleDelete(mosque.id)}
+            className="px-4 py-2 text-sm text-gray-400 dark:text-white/35 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+          >
+            Delete masjid
+          </button>
         </div>
       </div>
 

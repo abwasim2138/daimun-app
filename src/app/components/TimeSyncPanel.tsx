@@ -130,6 +130,8 @@ export function TimeSyncPanel({ mosque, onMosqueUpdated }: Props) {
     <div className="bg-white dark:bg-[#1C1C1C] rounded-2xl border border-gray-200 dark:border-white/[0.1] overflow-hidden">
       <button
         onClick={toggle}
+        aria-expanded={expanded}
+        data-timesync-toggle
         className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-gray-50 dark:hover:bg-white/[0.03] transition-colors"
       >
         <div className="flex items-center gap-3">
