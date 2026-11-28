@@ -6,6 +6,7 @@ import { timeToMinutes } from '../utils/prayerTimes';
 import { rankMasjidMatches, words } from '../utils/masjidMatch';
 import { recordVisit } from '../utils/smartRecents';
 import { getAutoAnnouncements, shortAnnouncement } from '../utils/scheduledChangeAnnouncer';
+import { DistanceTag } from './DistanceTag';
 
 /**
  * Experimental mobile "wheel" view of the masjid list (Beta).
@@ -121,6 +122,8 @@ interface MasjidWheelViewProps {
   /** Smart recents, already placed first in `mosques` */
   recentIds: string[];
   onClearRecents: () => void;
+  /** id of the nearest masjid of all, for the "Closest" tag */
+  closestId?: string | null;
 }
 
 function usePrefersReducedMotion() {
@@ -175,7 +178,7 @@ function RollingText({ a, b, t, motion }: { a: string; b: string; t: number; mot
   );
 }
 
-export function MasjidWheelView({ mosques, favorites, userLocation, calculateDistance, onDetail, recentIds, onClearRecents }: MasjidWheelViewProps) {
+export function MasjidWheelView({ mosques, favorites, userLocation, calculateDistance, onDetail, recentIds, onClearRecents, closestId = null }: MasjidWheelViewProps) {
   const reducedMotion = usePrefersReducedMotion();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
@@ -523,7 +526,7 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
                         {highlightName(r.mosque.name, m.matchedWords)}
                       </div>
                       {r.distance !== null && (
-                        <div className="text-[11px] text-gray-400 dark:text-white/35">{r.distance.toFixed(1)} mi</div>
+                        <div className="inline-flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-white/35">{r.distance.toFixed(1)} mi <DistanceTag distance={r.distance} isClosest={r.mosque.id === closestId} /></div>
                       )}
                     </div>
                     {r.time && (
@@ -663,7 +666,9 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
                   </span>
                 </div>
                 {r.distance !== null && (
-                  <span className="text-[11px] text-gray-500 dark:text-white/45">{r.distance.toFixed(1)} mi</span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-white/45">
+                    {r.distance.toFixed(1)} mi <DistanceTag distance={r.distance} isClosest={r.mosque.id === closestId} />
+                  </span>
                 )}
               </div>
             );

@@ -11,11 +11,14 @@ import type { VolunteerOpportunity } from './VolunteersPage';
 import { navigate } from '../utils/router';
 import { getRecentUpdate } from '../utils/recentUpdate';
 import { getAutoAnnouncements, formatAnnouncementMessage } from '../utils/scheduledChangeAnnouncer';
+import { DistanceTag } from './DistanceTag';
 
 interface MosqueDetailModalProps {
   mosque: Mosque;
   isFavorite: boolean;
   distance: number | null;
+  /** the nearest masjid of all: shows a "Closest" tag */
+  isClosest?: boolean;
   onClose: () => void;
   onToggleFavorite: (id: string) => void;
   onShare: (mosque: Mosque) => void;
@@ -76,6 +79,7 @@ export function MosqueDetailModal({
   mosque,
   isFavorite,
   distance,
+  isClosest = false,
   onClose,
   onToggleFavorite,
   onShare,
@@ -198,7 +202,7 @@ export function MosqueDetailModal({
             <p className="text-[15px] text-gray-600 dark:text-white/60">{mosque.address}</p>
             <div className="flex items-center gap-1.5 text-[13px] text-gray-500 dark:text-white/50 flex-wrap">
               {distance !== null && (
-                <span>~{distance.toFixed(1)} mile{distance !== 1 ? 's' : ''} away</span>
+                <span className="inline-flex items-center gap-1.5">~{distance.toFixed(1)} mile{distance !== 1 ? 's' : ''} away <DistanceTag distance={distance} isClosest={isClosest} /></span>
               )}
               {distance !== null && recentlyUpdated && (
                 <span className="text-gray-300 dark:text-white/20">·</span>

@@ -17,6 +17,7 @@ import { GetAppPanel } from './components/GetAppPanel';
 import { MobileMiniHero } from './components/MobileMiniHero';
 import { shouldShowHero } from './utils/heroVisits';
 import { cachedZip, clearZip, type ZipLocation } from './utils/zipLocation';
+import { closestMosqueId } from './utils/distanceNote';
 import { ZipLocationForm } from './components/ZipLocationForm';
 import { APP_ICON_DATA_URL as appIcon } from './components/appIconData';
 import { MosqueDetailModal } from './components/MosqueDetailModal';
@@ -1352,6 +1353,9 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     return filtered;
   }, [mosques, searchQuery, favorites, userLocation]);
 
+  // The nearest masjid of all, for the "Closest" tag (not affected by search or recents)
+  const closestId = useMemo(() => closestMosqueId(mosques, userLocation, calculateDistance), [mosques, userLocation]);
+
   // The masajid this person opens most go first (list and wheel alike), except while searching
   const { recentIds, remember: rememberPick, clear: clearRecentPicks } = useSmartRecents(sortedMosques);
   const filteredMosques = useMemo(
@@ -2129,6 +2133,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                       mosques={filteredMosques}
                       userLocation={userLocation}
                       calculateDistance={calculateDistance}
+                      closestId={closestId}
                       onMosqueClick={(mosque) => {
                         setSelectedMosqueForDetail(mosque);
                         setIsDetailModalOpen(true);
@@ -2304,6 +2309,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                       userLocation={userLocation}
                       calculateDistance={calculateDistance}
                       onDetail={handleMosqueDetail}
+                      closestId={closestId}
                       recentIds={recentIds}
                       onClearRecents={clearRecentPicks}
                     />
@@ -2327,6 +2333,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                         isFavorite={favorites.has(mosque.id)}
                         onToggleFavorite={toggleFavorite}
                         distance={distance}
+                        isClosest={mosque.id === closestId}
                         onShare={handleShare}
                         onEdit={handleMosqueEdit}
                         onDelete={noopDelete}
@@ -2532,6 +2539,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         <MosqueDetailModal
           mosque={selectedMosqueForDetail}
           isFavorite={favorites.has(selectedMosqueForDetail.id)}
+          isClosest={selectedMosqueForDetail.id === closestId}
           distance={
             userLocation
               ? calculateDistance(

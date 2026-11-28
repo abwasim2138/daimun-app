@@ -6,6 +6,7 @@ import { parseLocalDate } from '../utils/dateUtils';
 import { calculateIqamaTimes, getNextPrayer } from '../utils/iqamaCalculator';
 import { calculatePrayerTimes, formatPrayerTime, timeToMinutes } from '../utils/prayerTimes';
 import { getAutoAnnouncements, formatAnnouncementMessage } from '../utils/scheduledChangeAnnouncer';
+import { DistanceTag } from './DistanceTag';
 import { navigate } from '../utils/router';
 import { getRecentUpdate } from '../utils/recentUpdate';
 
@@ -14,6 +15,8 @@ interface MosqueCardProps {
   isFavorite: boolean;
   onToggleFavorite: (id: string) => void;
   distance: number | null;
+  /** the nearest masjid of all: shows a "Closest" tag by the distance */
+  isClosest?: boolean;
   onShare: (mosque: Mosque) => void;
   onEdit: (mosque: Mosque) => void;
   onDelete: (id: string) => void;
@@ -28,6 +31,7 @@ export const MosqueCard = React.memo(function MosqueCard({
   isFavorite, 
   onToggleFavorite, 
   distance, 
+  isClosest = false,
   onShare,
   onEdit,
   onDelete,
@@ -159,6 +163,7 @@ export const MosqueCard = React.memo(function MosqueCard({
                   <>
                     <MapPin className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />
                     <span>{distance!.toFixed(1)} mi</span>
+                    <DistanceTag distance={distance} isClosest={isClosest} />
                   </>
                 )}
                 {hasDistance && recentlyUpdated && (

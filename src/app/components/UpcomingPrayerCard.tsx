@@ -1,4 +1,5 @@
 import { MapPin } from 'lucide-react';
+import { DistanceTag } from './DistanceTag';
 import { Mosque } from '../App';
 import { calculateIqamaTimes, getNextPrayer } from '../utils/iqamaCalculator';
 import { timeToMinutes, getCurrentMinutes } from '../utils/prayerTimes';
@@ -6,6 +7,8 @@ import { timeToMinutes, getCurrentMinutes } from '../utils/prayerTimes';
 interface UpcomingPrayerCardProps {
   mosques: Mosque[];
   userLocation: { lat: number; lng: number } | null;
+  /** id of the nearest masjid of all, for the "Closest" tag */
+  closestId?: string | null;
   calculateDistance: (lat1: number, lon1: number, lat2: number, lon2: number) => number;
   onMosqueClick: (mosque: Mosque) => void;
 }
@@ -35,7 +38,7 @@ const UPCOMING_THEMES: Record<string, { bg: string }> = {
   Isha: { bg: 'from-indigo-700 via-blue-800 to-violet-800 dark:from-indigo-800 dark:via-blue-900 dark:to-violet-900' },
 };
 
-export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, onMosqueClick }: UpcomingPrayerCardProps) {
+export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, onMosqueClick, closestId = null }: UpcomingPrayerCardProps) {
   const UPCOMING_THRESHOLD_MINUTES = 20; // Show if prayer is within 20 minutes
   const MINUTES_PER_MILE = 3; // Conservative estimate: assume 20 mph average (3 min/mile)
   const BUFFER_MINUTES = 2; // Add 2 minute buffer for parking/walking
@@ -181,6 +184,7 @@ export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, o
           {userLocation && primarySuggestion.distance !== null && (
             <span className="flex-shrink-0 text-white/70">· {primarySuggestion.distance.toFixed(1)} mi</span>
           )}
+          {userLocation && <span className="flex-shrink-0"><DistanceTag distance={primarySuggestion.distance} isClosest={primarySuggestion.mosque.id === closestId} onColor /></span>}
         </div>
 
         {/* fills up as iqama approaches (the card appears 20 minutes before) */}
@@ -206,7 +210,7 @@ export function UpcomingPrayerCard({ mosques, userLocation, calculateDistance, o
               <div className="text-sm text-gray-700 dark:text-white/70">
                 {laterAlternative.nextPrayer.name} at {laterAlternative.nextPrayer.iqamaTime}
                 {laterAlternative.distance !== null && (
-                  <> • {laterAlternative.distance.toFixed(1)} mi away</>
+                  <> • {laterAlternative.distance.toFixed(1)} mi away {laterAlternative.mosque.id === closestId && <DistanceTag distance={laterAlternative.distance} isClosest />}</>
                 )}
               </div>
             </div>
