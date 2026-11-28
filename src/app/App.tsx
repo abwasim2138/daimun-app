@@ -1939,8 +1939,9 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
               </a>
             ) : (
               <span
-                className={`font-bold tracking-[0.01em] bg-gradient-to-r ${prayerTheme.titleClass} bg-clip-text text-transparent whitespace-nowrap transition-all duration-300 text-[30px] leading-none`}
-                style={{ fontFamily: "'Chakra Petch', 'Exo 2', sans-serif" }}
+                className={`inline-block font-extrabold tracking-[0.02em] bg-gradient-to-r ${prayerTheme.titleClass} bg-clip-text text-transparent whitespace-nowrap transition-all duration-300 text-[30px] leading-none`}
+                // Doto: a dot-matrix face, like a clock or departure board
+                style={{ fontFamily: "'Doto', 'Exo 2', sans-serif" }}
               >
                 Dāimūn
               </span>
