@@ -1938,11 +1938,13 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 Ramaḍān
               </a>
             ) : (
-              <span 
-                className={`font-semibold tracking-wide bg-gradient-to-r ${prayerTheme.titleClass} bg-clip-text text-transparent whitespace-nowrap transition-all duration-300 text-3xl`}
-                style={{ fontFamily: "'Exo 2', sans-serif" }}
-              >
-                Dāimūn
+              <span className="cyber-wordmark text-[28px] whitespace-nowrap" aria-label="Dāimūn">
+                <span className="cw-text" aria-hidden="true">
+                  <span className="cw-ghost cw-cyan">Dāimūn</span>
+                  <span className="cw-ghost cw-magenta">Dāimūn</span>
+                  <span className={`cw-base bg-gradient-to-r ${prayerTheme.titleClass} bg-clip-text text-transparent transition-all duration-300`}>Dāimūn</span>
+                </span>
+                <span className={`cw-caret bg-gradient-to-b ${prayerTheme.titleClass}`} aria-hidden="true" />
               </span>
             )}
             <div className="flex gap-2 items-center">
