@@ -12,6 +12,7 @@ import { toHijri } from 'hijri-converter';
 import { Mosque } from '../App';
 import { calculateIqamaTimes, getNextPrayer } from '../utils/iqamaCalculator';
 import { timeToMinutes } from '../utils/prayerTimes';
+import { REGIONS, isRegionKey, regionOfMosque, type RegionKey } from '../utils/allTimes';
 import { CorrectionInbox } from './CorrectionInbox';
 import { BugReportInbox } from './BugReportInbox';
 import { useAuth } from './AuthContext';
@@ -538,6 +539,19 @@ export function AdminDashboard({
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [showComparison, setShowComparison] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  // Super admins see every masjid: split the list into Tampa Bay / Orlando
+  const [adminRegion, setAdminRegionState] = useState<RegionKey>(() => {
+    try {
+      const v = localStorage.getItem('daimun-admin-region');
+      return isRegionKey(v) ? v : 'tampa';
+    } catch {
+      return 'tampa';
+    }
+  });
+  const setAdminRegion = (r: RegionKey) => {
+    setAdminRegionState(r);
+    try { localStorage.setItem('daimun-admin-region', r); } catch { /* storage blocked */ }
+  };
   const [hiddenMosqueIds, setHiddenMosqueIds] = useState<Set<string>>(() => {
     try {
       const stored = localStorage.getItem('admin-hidden-mosques');
@@ -877,6 +891,21 @@ export function AdminDashboard({
   const visibleMosques = useMemo(() => scopedMosques.filter(m => !hiddenMosqueIds.has(m.id)), [scopedMosques, hiddenMosqueIds]);
   const hiddenMosques = useMemo(() => scopedMosques.filter(m => hiddenMosqueIds.has(m.id)), [scopedMosques, hiddenMosqueIds]);
   const userHiddenCount = useMemo(() => scopedMosques.filter(m => m.temporarilyHidden).length, [scopedMosques]);
+
+  // Region tabs only when the list is long and spans both areas; an admin of a
+  // few masajid just sees them all.
+  const regionCounts = useMemo(() => {
+    const c: Record<RegionKey, number> = { tampa: 0, orlando: 0 };
+    visibleMosques.forEach(m => { c[regionOfMosque(m)]++; });
+    return c;
+  }, [visibleMosques]);
+  const showRegionTabs = visibleMosques.length > 6 && regionCounts.tampa > 0 && regionCounts.orlando > 0;
+  const inRegion = (m: Mosque) => !showRegionTabs || regionOfMosque(m) === adminRegion;
+  // Compare times within the region shown: Tampa's and Orlando's differ anyway
+  const compareMosques = useMemo(
+    () => (showRegionTabs ? scopedMosques.filter(m => regionOfMosque(m) === adminRegion) : scopedMosques),
+    [scopedMosques, showRegionTabs, adminRegion],
+  );
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -1238,6 +1267,25 @@ export function AdminDashboard({
               </button>
             )}
           </div>
+          {showRegionTabs && (
+            <div role="tablist" aria-label="Region" className="grid grid-cols-2 gap-1 p-1 mb-3 rounded-2xl bg-gray-100 dark:bg-white/[0.06]">
+              {REGIONS.map(r => {
+                const active = adminRegion === r.key;
+                return (
+                  <button
+                    key={r.key}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setAdminRegion(r.key)}
+                    className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-[14px] font-semibold transition ${active ? 'bg-white dark:bg-[#2A2A2A] text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-white/45 hover:text-gray-700 dark:hover:text-white/70'}`}
+                  >
+                    {r.label}
+                    <span className={`text-[12px] font-medium tabular-nums ${active ? 'text-gray-400 dark:text-white/40' : 'text-gray-400 dark:text-white/30'}`}>{regionCounts[r.key]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {/* Search Bar */}
           {visibleMosques.length > 2 && (
             <div className="relative mb-3">
@@ -1246,7 +1294,7 @@ export function AdminDashboard({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search masajid..."
+                placeholder={showRegionTabs ? 'Search all masajid...' : 'Search masajid...'}
                 className="w-full pl-9 pr-8 py-2.5 bg-white dark:bg-[#1C1C1C] border border-gray-200 dark:border-white/[0.1] rounded-2xl text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-gray-900/10 dark:focus:ring-white/20 transition-all"
               />
               {searchQuery && (
@@ -1267,7 +1315,7 @@ export function AdminDashboard({
                     m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                     m.address.toLowerCase().includes(searchQuery.toLowerCase())
                   )
-                : visibleMosques;
+                : visibleMosques.filter(inRegion); // a search looks in both regions
 
               if (filteredMosques.length === 0 && searchQuery.trim()) {
                 return (
@@ -1336,13 +1384,13 @@ export function AdminDashboard({
         </motion.div>
 
         {/* Cross-Masjid Comparison — color-coded by deviation from median */}
-        {scopedMosques.length > 1 && (() => {
+        {compareMosques.length > 1 && (() => {
           const PRAYERS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'] as const;
           const PRAYER_LABELS = ['Fajr', 'Dhuhr', 'Asr', 'Mgrb', 'Isha'];
 
           // Pre-compute all iqama calc results once
           const calcMap = new Map<string, ReturnType<typeof calculateIqamaTimes>>();
-          scopedMosques.forEach(m => {
+          compareMosques.forEach(m => {
             calcMap.set(m.id, calculateIqamaTimes(
               m.latitude, m.longitude, m.iqamaTimes, new Date(),
               m.calculationMethod || 'NorthAmerica', m.asrMethod || 'Standard',
@@ -1354,7 +1402,7 @@ export function AdminDashboard({
           const medians: Record<string, number> = {};
           PRAYERS.forEach(prayer => {
             const mins: number[] = [];
-            scopedMosques.forEach(m => {
+            compareMosques.forEach(m => {
               const offered = !m.offeredPrayers || m.offeredPrayers.length === 0 || m.offeredPrayers.includes(prayer);
               if (offered) {
                 const calc = calcMap.get(m.id);
@@ -1383,8 +1431,8 @@ export function AdminDashboard({
             return { bg: 'bg-red-50/80 dark:bg-red-500/[0.08]', text: 'text-red-700 dark:text-red-400', label: 'outlier' as const };
           };
 
-          const hasMultipleMethods = new Set(scopedMosques.map(m => m.calculationMethod || 'NorthAmerica')).size > 1;
-          const outlierCount = scopedMosques.reduce((n, m) => n + PRAYERS.filter(pr => {
+          const hasMultipleMethods = new Set(compareMosques.map(m => m.calculationMethod || 'NorthAmerica')).size > 1;
+          const outlierCount = compareMosques.reduce((n, m) => n + PRAYERS.filter(pr => {
             const offered = !m.offeredPrayers || m.offeredPrayers.length === 0 || m.offeredPrayers.includes(pr);
             return offered && getCellColor(pr, calcMap.get(m.id)![pr].iqama).label === 'outlier';
           }).length, 0);
@@ -1398,6 +1446,7 @@ export function AdminDashboard({
                   <ChevronDown className={`w-4 h-4 ml-auto text-gray-400 dark:text-white/40 transition-transform ${showComparison ? 'rotate-180' : ''}`} />
                 </div>
                 <p className="text-[13px] text-gray-500 dark:text-white/45 mt-1">
+                  {showRegionTabs && `${REGIONS.find(r => r.key === adminRegion)!.label}: `}
                   {outlierCount > 0
                     ? `${outlierCount} time${outlierCount !== 1 ? 's are' : ' is'} more than 15 min from the other masajid`
                     : 'Your times line up with the other masajid'}
@@ -1423,12 +1472,12 @@ export function AdminDashboard({
                     </tr>
                   </thead>
                   <tbody>
-                    {scopedMosques.map((mosque, idx) => {
+                    {compareMosques.map((mosque, idx) => {
                       const calc = calcMap.get(mosque.id)!;
                       return (
                         <tr 
                           key={mosque.id} 
-                          className={`${idx < scopedMosques.length - 1 ? 'border-b border-gray-50 dark:border-white/[0.03]' : ''}`}
+                          className={`${idx < compareMosques.length - 1 ? 'border-b border-gray-50 dark:border-white/[0.03]' : ''}`}
                         >
                           <td className="py-2.5 px-4">
                             <span className="text-[12px] font-medium text-gray-700 dark:text-white/70 truncate block max-w-[120px] lg:max-w-[240px]">

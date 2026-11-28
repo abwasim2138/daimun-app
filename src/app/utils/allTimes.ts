@@ -47,16 +47,22 @@ export function regionOf(lat: number, lng: number): RegionKey {
   ).key;
 }
 
+/** A masjid's region: its own setting if it has one (Polk County sits almost
+ * exactly between the two centres), else whichever centre is closer. */
+export function regionOfMosque(m: { latitude: number; longitude: number; region?: unknown }): RegionKey {
+  return isRegionKey(m.region) ? m.region : regionOf(m.latitude, m.longitude);
+}
+
 // ── City from an address ─────────────────────────────────────────────────
 
 // Fallback for addresses that aren't "street, City, FL ZIP". Multi-word names first.
 const KNOWN_CITIES = [
   'St. Petersburg', 'St Petersburg', 'Saint Petersburg', 'Tarpon Springs', 'Wesley Chapel', 'Spring Hill',
   'Land O Lakes', 'New Port Richey', 'Pinellas Park', 'Palm Harbor', 'Plant City', 'Apollo Beach',
-  'Altamonte Springs', 'Winter Garden', 'Winter Park', 'Lake Mary', 'Saint Cloud', 'St. Cloud', 'St Cloud',
+  'Altamonte Springs', 'Winter Haven', 'Lake Wales', 'Winter Garden', 'Winter Park', 'Lake Mary', 'Saint Cloud', 'St. Cloud', 'St Cloud',
   'Thonotosassa', 'Gibsonton', 'Clearwater', 'Bradenton', 'Zephyrhills', 'Riverview', 'Seffner', 'Valrico',
   'Kissimmee', 'Longwood', 'Casselberry', 'Sanford', 'Apopka', 'Oviedo', 'Maitland', 'Orlando', 'Lakeland',
-  'Brandon', 'Sarasota', 'Dunedin', 'Bartow', 'Ruskin', 'Largo', 'Lutz', 'Tampa',
+  'Brandon', 'Sarasota', 'Dunedin', 'Bartow', 'Ruskin', 'Largo', 'Lutz', 'Tampa', 'Sebring',
 ];
 
 /**
@@ -147,7 +153,7 @@ export function buildAllTimes(mosques: Mosque[], date: Date): AllTimesModel {
         id: m.id,
         name: m.name,
         city: cityOf(m.address),
-        region: regionOf(m.latitude, m.longitude),
+        region: regionOfMosque(m),
         lat: m.latitude,
         lng: m.longitude,
         times: PRAYER_COLUMNS.map((c) => (offered(c.key) ? t[c.key].iqama : null)),

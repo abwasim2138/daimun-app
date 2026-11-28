@@ -173,7 +173,7 @@ export interface ScheduledTimeChange {
 /** Automatic iqama-time sync from the masjid's online timetable (server: timesync.ts). */
 export interface TimeSyncConfig {
   enabled: boolean;
-  source?: { provider: 'themasjidapp' | 'athanplus' | 'masjidbox' | 'mawaqit'; id: string };
+  source?: { provider: 'themasjidapp' | 'athanplus' | 'masjidbox' | 'mawaqit' | 'icopc'; id: string };
   /** Prayers the sync leaves alone (e.g. a Fajr set by hand). Maghrib and Jumuah are never synced. */
   ignore?: ('fajr' | 'dhuhr' | 'asr' | 'isha')[];
   changedAt?: string;
@@ -211,6 +211,8 @@ export interface Mosque {
   id: string;
   name: string;
   address: string;
+  /** set where the nearest-centre rule would split one area (Polk County) */
+  region?: 'tampa' | 'orlando';
   latitude: number;
   longitude: number;
   iqamaTimes: IqamaTimes;
@@ -1943,8 +1945,9 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
               </a>
             ) : (
               <span
-                className={`inline-block font-extrabold tracking-[0.02em] bg-gradient-to-r ${prayerTheme.titleClass} bg-clip-text text-transparent whitespace-nowrap transition-all duration-300 text-[30px] leading-none`}
-                // Doto: a dot-matrix face, like a clock or departure board
+                className={`inline-block font-black tracking-[0.04em] bg-gradient-to-r ${prayerTheme.titleClass} bg-clip-text text-transparent whitespace-nowrap transition-all duration-300 text-[34px] leading-none antialiased`}
+                // Doto: a dot-matrix face, like a clock or departure board. Its
+                // heaviest weight, a bit larger, so the dots read as letters.
                 style={{ fontFamily: "'Doto', 'Exo 2', sans-serif" }}
               >
                 Dāimūn
