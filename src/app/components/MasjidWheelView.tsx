@@ -5,6 +5,7 @@ import { calculateIqamaTimes, getNextPrayer, type CalculatedIqamaTimes } from '.
 import { timeToMinutes } from '../utils/prayerTimes';
 import { rankMasjidMatches, words } from '../utils/masjidMatch';
 import { recordVisit } from '../utils/smartRecents';
+import { getAutoAnnouncements, shortAnnouncement } from '../utils/scheduledChangeAnnouncer';
 
 /**
  * Experimental mobile "wheel" view of the masjid list (Beta).
@@ -107,6 +108,8 @@ interface Row {
   caption: string;
   /** Minutes until `time` (negative when it has already passed today) */
   minutesUntil: number | null;
+  /** "Tomorrow: Isha → 7:30 PM" when one of this masjid's times changes tomorrow */
+  tomorrow?: string | null;
 }
 
 interface MasjidWheelViewProps {
@@ -225,7 +228,18 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
 
   const rows: Row[] = useMemo(() => {
     const nowMin = now.getHours() * 60 + now.getMinutes();
-    return ordered.map((mosque) => {
+    return ordered.map((mosque) => ({ ...rowFor(mosque, nowMin), tomorrow: tomorrowNote(mosque) }));
+
+    function tomorrowNote(mosque: Mosque): string | null {
+      const changes = getAutoAnnouncements(mosque.scheduledTimeChanges);
+      if (!changes.length) return null;
+      // Prefer the prayer the wheel is showing
+      const shown = prayer === 'next' ? null : prayer === 'dhuhr' && isFriday ? 'jumuah' : prayer;
+      const pick = changes.find((c) => c.prayer === shown) ?? changes[0];
+      return shortAnnouncement(pick) + (changes.length > 1 ? ` +${changes.length - 1}` : '');
+    }
+
+    function rowFor(mosque: Mosque, nowMin: number): Row {
       const distance = userLocation
         ? calculateDistance(userLocation.lat, userLocation.lng, mosque.latitude, mosque.longitude)
         : null;
@@ -267,7 +281,7 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
       if (!offered) return { mosque, distance, label, time: null, caption: 'Iqama', minutesUntil: null };
       const iqama = times[prayer].iqama;
       return { mosque, distance, label, time: iqama, caption: 'Iqama', minutesUntil: timeToMinutes(iqama) - nowMin };
-    });
+    }
   }, [ordered, timesById, prayer, now, isFriday, userLocation, calculateDistance]);
 
   // New list (search / sort change): back to the top
@@ -595,6 +609,17 @@ export function MasjidWheelView({ mosques, favorites, userLocation, calculateDis
               'text-[12px] justify-items-start'
             )}
           </div>
+          {/* Heads-up the day before one of the centred masjid's times changes */}
+          {(r0.tomorrow || r1.tomorrow) && (
+            <div className="absolute left-5 right-0 text-left" style={{ top: PAD + ROW_H + 24 }}>
+              {fadePair(
+                r0.tomorrow ? <span className="text-amber-600 dark:text-amber-400">{r0.tomorrow}</span> : <span />,
+                r1.tomorrow ? <span className="text-amber-600 dark:text-amber-400">{r1.tomorrow}</span> : <span />,
+                r0.tomorrow === r1.tomorrow,
+                'text-[11px] leading-snug font-medium justify-items-start'
+              )}
+            </div>
+          )}
         </div>
         {/* Right: the drum, under the thumb */}
         <div

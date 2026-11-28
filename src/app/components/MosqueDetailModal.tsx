@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { X, Star, MapPin, Share2, Edit2, Monitor, ExternalLink, Moon, Utensils, BookOpen, DoorClosed, Rows3, Flag, Printer, MessageCircle, Heart, Globe, RefreshCw } from 'lucide-react';
+import { X, Bell, Star, MapPin, Share2, Edit2, Monitor, ExternalLink, Moon, Utensils, BookOpen, DoorClosed, Rows3, Flag, Printer, MessageCircle, Heart, Globe, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner@2.0.3';
 import { useAuth } from './AuthContext';
 import { toHijri } from 'hijri-converter';
@@ -10,6 +10,7 @@ import { API_URL, publicAnonKey, SITE_URL } from '../utils/api';
 import type { VolunteerOpportunity } from './VolunteersPage';
 import { navigate } from '../utils/router';
 import { getRecentUpdate } from '../utils/recentUpdate';
+import { getAutoAnnouncements, formatAnnouncementMessage } from '../utils/scheduledChangeAnnouncer';
 
 interface MosqueDetailModalProps {
   mosque: Mosque;
@@ -435,6 +436,13 @@ export function MosqueDetailModal({
           {/* Salah Times */}
           <div>
             <div className="text-[13px] uppercase tracking-widest text-gray-400 dark:text-white/35 font-medium mb-3">Salah Times</div>
+            {/* Heads-up the day before a time changes */}
+            {getAutoAnnouncements(mosque.scheduledTimeChanges).map((a, i) => (
+              <div key={i} className="mb-3 bg-amber-50 dark:bg-amber-900/10 border border-amber-200/60 dark:border-amber-900/20 rounded-xl p-3 flex items-start gap-2.5">
+                <Bell className="w-4 h-4 text-amber-500 dark:text-amber-400 mt-0.5 flex-shrink-0" />
+                <p className="text-[13px] font-medium text-amber-800 dark:text-amber-300">{formatAnnouncementMessage(a)}</p>
+              </div>
+            ))}
             <PrayerTimesDisplay 
               times={calculatedTimes} 
               nextPrayerName={nextPrayer.name}
