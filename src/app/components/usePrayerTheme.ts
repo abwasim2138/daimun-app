@@ -67,7 +67,7 @@ const themes: Record<PrayerWindow, PrayerTheme> = {
     bgClass: 'bg-[#E6DDD6] dark:bg-black',
     headerClass: 'bg-white/80 dark:bg-black/80',
     // Dawn palette — steel blue to soft rose
-    titleClass: 'from-blue-500 via-purple-400 to-rose-400 dark:from-blue-400 dark:via-purple-300 dark:to-rose-300',
+    titleClass: 'from-blue-600 via-purple-500 to-rose-500 dark:from-blue-400 dark:via-purple-300 dark:to-rose-300',
     titleHoverClass: 'hover:from-blue-600 hover:via-purple-500 hover:to-rose-500 dark:hover:from-blue-300 dark:hover:via-purple-200 dark:hover:to-rose-200',
   },
   sunrise: {
@@ -76,7 +76,7 @@ const themes: Record<PrayerWindow, PrayerTheme> = {
     bgClass: 'bg-[#F0E2D0] dark:bg-black',
     headerClass: 'bg-white/80 dark:bg-black/80',
     // Morning warmth — warm gold to soft orange
-    titleClass: 'from-amber-500 via-yellow-500 to-orange-400 dark:from-amber-400 dark:via-yellow-400 dark:to-orange-300',
+    titleClass: 'from-amber-600 via-yellow-600 to-orange-500 dark:from-amber-400 dark:via-yellow-400 dark:to-orange-300',
     titleHoverClass: 'hover:from-amber-600 hover:via-yellow-600 hover:to-orange-500 dark:hover:from-amber-300 dark:hover:via-yellow-300 dark:hover:to-orange-200',
   },
   dhuhr: {
@@ -85,7 +85,7 @@ const themes: Record<PrayerWindow, PrayerTheme> = {
     bgClass: 'bg-[#EDE5D8] dark:bg-black',
     headerClass: 'bg-white/80 dark:bg-black/80',
     // Bright midday — warm amber (the classic/default feel)
-    titleClass: 'from-amber-600 via-yellow-600 to-orange-500 dark:from-amber-500 dark:via-yellow-500 dark:to-orange-400',
+    titleClass: 'from-amber-700 via-yellow-700 to-orange-600 dark:from-amber-500 dark:via-yellow-500 dark:to-orange-400',
     titleHoverClass: 'hover:from-amber-700 hover:via-yellow-700 hover:to-orange-600 dark:hover:from-amber-400 dark:hover:via-yellow-400 dark:hover:to-orange-300',
   },
   asr: {
@@ -94,7 +94,7 @@ const themes: Record<PrayerWindow, PrayerTheme> = {
     bgClass: 'bg-[#EDE0CE] dark:bg-black',
     headerClass: 'bg-white/80 dark:bg-black/80',
     // Golden hour — deep gold to warm copper
-    titleClass: 'from-amber-600 via-orange-500 to-yellow-600 dark:from-amber-400 dark:via-orange-400 dark:to-yellow-400',
+    titleClass: 'from-amber-700 via-orange-600 to-yellow-700 dark:from-amber-400 dark:via-orange-400 dark:to-yellow-400',
     titleHoverClass: 'hover:from-amber-700 hover:via-orange-600 hover:to-yellow-700 dark:hover:from-amber-300 dark:hover:via-orange-300 dark:hover:to-yellow-300',
   },
   maghrib: {
@@ -103,7 +103,7 @@ const themes: Record<PrayerWindow, PrayerTheme> = {
     bgClass: 'bg-[#EADDD4] dark:bg-black',
     headerClass: 'bg-white/80 dark:bg-black/80',
     // Sunset palette — coral to rose to purple
-    titleClass: 'from-orange-500 via-rose-500 to-purple-500 dark:from-orange-400 dark:via-rose-400 dark:to-purple-400',
+    titleClass: 'from-orange-600 via-rose-600 to-purple-600 dark:from-orange-400 dark:via-rose-400 dark:to-purple-400',
     titleHoverClass: 'hover:from-orange-600 hover:via-rose-600 hover:to-purple-600 dark:hover:from-orange-300 dark:hover:via-rose-300 dark:hover:to-purple-300',
   },
   isha: {
@@ -112,7 +112,7 @@ const themes: Record<PrayerWindow, PrayerTheme> = {
     bgClass: 'bg-[#E2DBD5] dark:bg-black',
     headerClass: 'bg-white/80 dark:bg-black/80',
     // Night sky — indigo to blue to violet
-    titleClass: 'from-indigo-400 via-blue-400 to-violet-400 dark:from-indigo-300 dark:via-blue-300 dark:to-violet-300',
+    titleClass: 'from-indigo-500 via-blue-500 to-violet-500 dark:from-indigo-300 dark:via-blue-300 dark:to-violet-300',
     titleHoverClass: 'hover:from-indigo-500 hover:via-blue-500 hover:to-violet-500 dark:hover:from-indigo-200 dark:hover:via-blue-200 dark:hover:to-violet-200',
   },
 };
