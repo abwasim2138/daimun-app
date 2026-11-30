@@ -54,12 +54,13 @@ export function parseRoute(): Route {
     const validPages = [
       'request-access', 'whats-new', 'etiquette', 'share', 'qibla',
       'volunteers', 'charity', 'join', 'zakat-al-fitr', 'itikaf-guide', 'eid-guide', 'eid-times',
-      'roadmap', 'android', 'deeds', 'prayer-times',
+      'roadmap', 'mission', 'android', 'deeds', 'prayer-times',
     ];
     if (validPages.includes(pageParam)) {
+      const page = pageParam === 'roadmap' ? 'mission' : pageParam; // roadmap became mission
       // Upgrade to clean pathname
-      navigate(`/${pageParam}`, true);
-      return { type: pageParam };
+      navigate(`/${page}`, true);
+      return { type: page };
     }
   }
 
@@ -105,13 +106,19 @@ function parsePathname(pathname: string, _params: URLSearchParams): Route {
     '/itikaf-guide':  'itikaf-guide',
     '/eid-guide':     'eid-guide',
     '/eid-times':     'eid-times',
-    '/roadmap':       'roadmap',
+    '/mission':       'mission',
     '/android':       'android',
     '/get-app':       'get-app',
     '/deeds':         'deeds',
     '/prayer-times':  'prayer-times',
     '/blog':          'blog',
   };
+
+  // The old roadmap page became the mission page
+  if (p === '/roadmap') {
+    navigate('/mission', true);
+    return { type: 'mission' };
+  }
 
   const staticType = staticRoutes[p];
   if (staticType) return { type: staticType };

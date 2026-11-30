@@ -10,6 +10,12 @@
 # The twice-daily iqama-time sync is triggered from Supabase (pg_cron job
 # 'timesync-twice-daily' → POST /timesync/run), not from Netlify.
 
+# The roadmap page became the mission page.
+[[redirects]]
+  from = "/roadmap"
+  to = "/mission"
+  status = 301
+
 # Embeddable widget — its own lightweight page, not the app shell.
 # Must stay above the SPA fallback (first match wins).
 [[redirects]]

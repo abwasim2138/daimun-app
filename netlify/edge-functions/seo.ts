@@ -68,9 +68,10 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
     title: "What's New — Daimun",
     description: "The latest features and updates to Daimun.",
   },
-  "/roadmap": {
-    title: "Roadmap — Daimun",
-    description: "What we're building next for Tampa Bay and Orlando's masjids and Muslim community.",
+  "/mission": {
+    title: "Our Mission — Daimun",
+    description:
+      "Daimun connects masjid communities from Tampa Bay to Orlando, and soon all of Florida, with reliable iqama times, janazas and events, gathered from wherever each masjid publishes them.",
   },
   "/join": {
     title: "Add Your Masjid to Daimun",

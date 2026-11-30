@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, startTransition, Suspense } from 'react';
-import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Map, Rows3, Disc3 } from 'lucide-react';
+import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Rows3, Disc3 } from 'lucide-react';
 import { projectId, publicAnonKey } from './utils/supabase/info';
 import { API_URL, SITE_URL } from './utils/api';
 import { navigate, parseRoute } from './utils/router';
@@ -62,7 +62,7 @@ const EidGuidePage = React.lazy(() => import('./components/EidGuidePage').then(m
 const AllTimesPage = React.lazy(() => import('./components/AllTimesPage').then(m => ({ default: m.AllTimesPage })));
 const BlogPage = React.lazy(() => import('./components/BlogPage').then(m => ({ default: m.BlogPage })));
 const EidTimesPage = React.lazy(() => import('./components/EidTimesPage').then(m => ({ default: m.EidTimesPage })));
-const RoadmapPage = React.lazy(() => import('./components/RoadmapPage').then(m => ({ default: m.RoadmapPage })));
+const MissionPage = React.lazy(() => import('./components/MissionPage').then(m => ({ default: m.MissionPage })));
 const AndroidEarlyAccessPage = React.lazy(() => import('./components/AndroidEarlyAccessPage').then(m => ({ default: m.AndroidEarlyAccessPage })));
 const DesktopHero = React.lazy(() => import('./components/DesktopHero').then(m => ({ default: m.DesktopHero })));
 const GetAppRedirect = React.lazy(() => import('./components/GetAppRedirect').then(m => ({ default: m.GetAppRedirect })));
@@ -346,8 +346,12 @@ export default function App() {
           <BlogPage slug={'id' in route ? route.id : undefined} onBack={() => navigate('/')} />
         ) : route.type === 'eid-times' ? (
           <EidTimesPage onBack={() => navigate('/')} />
-        ) : route.type === 'roadmap' ? (
-          <RoadmapPage onBack={() => navigate('/')} onOpenFeedback={() => { navigate('/'); setTimeout(() => window.dispatchEvent(new CustomEvent('daimun:open-bug-report')), 100); }} />
+        ) : route.type === 'mission' ? (
+          <MissionPage
+            onBack={() => navigate('/')}
+            onRequestMasjid={() => { navigate('/'); setTimeout(() => window.dispatchEvent(new CustomEvent('daimun:open-request-masjid')), 100); }}
+            onReportProblem={() => { navigate('/'); setTimeout(() => window.dispatchEvent(new CustomEvent('daimun:open-bug-report')), 100); }}
+          />
         ) : route.type === 'android' ? (
           <AndroidEarlyAccessPage onBack={() => navigate('/')} iconSrc={appIcon} />
         ) : route.type === 'get-app' ? (
@@ -545,12 +549,17 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   // Bug report modal state
   const [showBugReportModal, setShowBugReportModal] = useState(false);
 
-  // Allow the Roadmap page (or any other route) to open the bug report modal
-  // by dispatching the 'daimun:open-bug-report' custom event after navigating home.
+  // Let other pages (e.g. the Mission page) open the bug-report or request-a-masjid
+  // modal by dispatching these events after navigating home.
   useEffect(() => {
-    const handler = () => setShowBugReportModal(true);
-    window.addEventListener('daimun:open-bug-report', handler);
-    return () => window.removeEventListener('daimun:open-bug-report', handler);
+    const bug = () => setShowBugReportModal(true);
+    const request = () => setShowRequestMasjidModal(true);
+    window.addEventListener('daimun:open-bug-report', bug);
+    window.addEventListener('daimun:open-request-masjid', request);
+    return () => {
+      window.removeEventListener('daimun:open-bug-report', bug);
+      window.removeEventListener('daimun:open-request-masjid', request);
+    };
   }, []);
 
   // Reset pagination when search query changes
@@ -2437,7 +2446,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 ] },
                 { group: 'Daimun', links: [
                   { label: 'What\u2019s New', href: '/whats-new', icon: Newspaper },
-                  { label: 'Roadmap', href: '/roadmap', icon: Map },
+                  { label: 'Our mission', href: '/mission', icon: Compass },
                   { label: 'Request a masjid', icon: Plus, onClick: () => setShowRequestMasjidModal(true) },
                   { label: 'Report a bug', icon: TriangleAlert, onClick: () => setShowBugReportModal(true) },
                   { label: 'Contact', href: 'mailto:admin@TampaRamadan.com', icon: Mail },
