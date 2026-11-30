@@ -7,6 +7,8 @@ import { API_URL } from '../utils/api';
 interface RequestAccessPageProps {
   onBack: () => void;
   onSwitchToLogin: () => void;
+  /** Label for leaving after a successful request ("Back to home" on its own page, "Done" when opened over another page) */
+  doneLabel?: string;
 }
 
 const RESPONSIBILITIES = [
@@ -32,7 +34,7 @@ const RESPONSIBILITIES = [
   },
 ];
 
-export function RequestAccessPage({ onBack, onSwitchToLogin }: RequestAccessPageProps) {
+export function RequestAccessPage({ onBack, onSwitchToLogin, doneLabel = 'Back to home' }: RequestAccessPageProps) {
   const [step, setStep] = useState<'info' | 'form' | 'success'>('info');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -159,7 +161,7 @@ export function RequestAccessPage({ onBack, onSwitchToLogin }: RequestAccessPage
                 onClick={onBack}
                 className="px-5 py-2.5 bg-gray-100 dark:bg-white/[0.08] text-gray-700 dark:text-white/70 rounded-xl hover:bg-gray-200 dark:hover:bg-white/[0.12] transition-colors text-sm"
               >
-                Back to home
+                {doneLabel}
               </button>
               <button
                 onClick={onSwitchToLogin}

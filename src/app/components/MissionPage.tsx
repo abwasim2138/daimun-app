@@ -9,6 +9,7 @@ import { navigate } from '../utils/router';
 
 const RequestMasjidModal = lazy(() => import('./RequestMasjidModal').then((m) => ({ default: m.RequestMasjidModal })));
 const BugReportModal = lazy(() => import('./BugReportModal').then((m) => ({ default: m.BugReportModal })));
+const RequestAccessPage = lazy(() => import('./RequestAccessPage').then((m) => ({ default: m.RequestAccessPage })));
 
 interface MissionPageProps {
   onBack: () => void;
@@ -77,7 +78,7 @@ const STAGES: Stage[] = [
 export function MissionPage({ onBack }: MissionPageProps) {
   const stats = useStats();
   // The forms open right here, over this page
-  const [form, setForm] = useState<'request' | 'report' | null>(null);
+  const [form, setForm] = useState<'request' | 'report' | 'access' | null>(null);
   const statLine = useMemo(() => {
     if (!stats) return null;
     return [
@@ -194,7 +195,7 @@ export function MissionPage({ onBack }: MissionPageProps) {
           <div className="rounded-2xl bg-white dark:bg-[#161616] border border-gray-200 dark:border-white/[0.08] divide-y divide-gray-100 dark:divide-white/[0.06] overflow-hidden">
             {[
               { icon: Plus, title: 'Know a masjid we’re missing?', sub: 'Tell us and we’ll add it', onClick: () => setForm('request') },
-              { icon: Building2, title: 'Help run a masjid?', sub: 'Ask for access to keep its times and events up to date', onClick: () => navigate('/request-access') },
+              { icon: Building2, title: 'Help run a masjid?', sub: 'Ask for access to keep its times and events up to date', onClick: () => setForm('access') },
               { icon: TriangleAlert, title: 'Spotted a wrong time?', sub: 'Let us know so we can fix it', onClick: () => setForm('report') },
             ].map(({ icon: Icon, title, sub, onClick }) => (
               <button key={title} onClick={onClick} className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-gray-50 dark:hover:bg-white/[0.04] transition-colors">
@@ -215,6 +216,19 @@ export function MissionPage({ onBack }: MissionPageProps) {
       <Suspense fallback={null}>
         {form === 'request' && <RequestMasjidModal onClose={() => setForm(null)} />}
         {form === 'report' && <BugReportModal onClose={() => setForm(null)} />}
+        {form === 'access' && (
+          // Full-screen sheet over this page: closing it comes straight back here
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-gray-50 dark:bg-[#0a0a0a]">
+            <RequestAccessPage
+              onBack={() => setForm(null)}
+              doneLabel="Done"
+              onSwitchToLogin={() => {
+                sessionStorage.setItem('open-login-modal', '1');
+                navigate('/');
+              }}
+            />
+          </div>
+        )}
       </Suspense>
     </div>
   );
