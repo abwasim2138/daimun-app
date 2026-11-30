@@ -1945,9 +1945,9 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
               </a>
             ) : (
               <span
-                className={`inline-block font-black tracking-[0.04em] bg-gradient-to-r ${prayerTheme.titleClass} bg-clip-text text-transparent whitespace-nowrap transition-all duration-300 text-[34px] leading-none antialiased`}
+                className={`inline-block font-black tracking-[0.04em] bg-gradient-to-r ${prayerTheme.titleClass} bg-clip-text text-transparent whitespace-nowrap transition-all duration-300 text-[30px] leading-none antialiased`}
                 // Doto: a dot-matrix face, like a clock or departure board. Its
-                // heaviest weight, a bit larger, so the dots read as letters.
+                // heaviest weight, so the dots read as letters.
                 style={{ fontFamily: "'Doto', 'Exo 2', sans-serif" }}
               >
                 Dāimūn
