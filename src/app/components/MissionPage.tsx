@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, RefreshCw, CalendarDays, Sparkles, MapPin, Plus, Building2, TriangleAlert, ChevronRight, Check,
+  ArrowLeft, RefreshCw, CalendarDays, BellRing, MapPin, Plus, Building2, TriangleAlert, ChevronRight, Check,
 } from 'lucide-react';
 import { API_URL } from '../utils/api';
 import { publicAnonKey } from '../utils/supabase/info';
@@ -58,7 +58,7 @@ const PILLARS = [
     body: 'Iqama and Jumuah times, janazas, halaqas and events from each masjid, together in one place.',
   },
   {
-    icon: Sparkles,
+    icon: BellRing,
     tint: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400',
     title: 'A step ahead of you',
     body:
