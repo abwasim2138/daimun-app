@@ -347,11 +347,7 @@ export default function App() {
         ) : route.type === 'eid-times' ? (
           <EidTimesPage onBack={() => navigate('/')} />
         ) : route.type === 'mission' ? (
-          <MissionPage
-            onBack={() => navigate('/')}
-            onRequestMasjid={() => { navigate('/'); setTimeout(() => window.dispatchEvent(new CustomEvent('daimun:open-request-masjid')), 100); }}
-            onReportProblem={() => { navigate('/'); setTimeout(() => window.dispatchEvent(new CustomEvent('daimun:open-bug-report')), 100); }}
-          />
+          <MissionPage onBack={() => navigate('/')} />
         ) : route.type === 'android' ? (
           <AndroidEarlyAccessPage onBack={() => navigate('/')} iconSrc={appIcon} />
         ) : route.type === 'get-app' ? (
@@ -549,17 +545,12 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   // Bug report modal state
   const [showBugReportModal, setShowBugReportModal] = useState(false);
 
-  // Let other pages (e.g. the Mission page) open the bug-report or request-a-masjid
-  // modal by dispatching these events after navigating home.
+  // Allow any route to open the bug report modal by dispatching the
+  // 'daimun:open-bug-report' custom event after navigating home.
   useEffect(() => {
-    const bug = () => setShowBugReportModal(true);
-    const request = () => setShowRequestMasjidModal(true);
-    window.addEventListener('daimun:open-bug-report', bug);
-    window.addEventListener('daimun:open-request-masjid', request);
-    return () => {
-      window.removeEventListener('daimun:open-bug-report', bug);
-      window.removeEventListener('daimun:open-request-masjid', request);
-    };
+    const handler = () => setShowBugReportModal(true);
+    window.addEventListener('daimun:open-bug-report', handler);
+    return () => window.removeEventListener('daimun:open-bug-report', handler);
   }, []);
 
   // Reset pagination when search query changes

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, RefreshCw, CalendarDays, Sparkles, MapPin, Plus, Building2, TriangleAlert, ChevronRight, Check,
 } from 'lucide-react';
@@ -7,10 +7,11 @@ import { publicAnonKey } from '../utils/supabase/info';
 import { cityOf } from '../utils/allTimes';
 import { navigate } from '../utils/router';
 
+const RequestMasjidModal = lazy(() => import('./RequestMasjidModal').then((m) => ({ default: m.RequestMasjidModal })));
+const BugReportModal = lazy(() => import('./BugReportModal').then((m) => ({ default: m.BugReportModal })));
+
 interface MissionPageProps {
   onBack: () => void;
-  onRequestMasjid: () => void;
-  onReportProblem: () => void;
 }
 
 interface Stats {
@@ -73,8 +74,10 @@ const STAGES: Stage[] = [
   { label: 'All of Florida', detail: 'By Ramadan: Pensacola to Key West, so a traveller can always find a jamāʿah', state: 'goal' },
 ];
 
-export function MissionPage({ onBack, onRequestMasjid, onReportProblem }: MissionPageProps) {
+export function MissionPage({ onBack }: MissionPageProps) {
   const stats = useStats();
+  // The forms open right here, over this page
+  const [form, setForm] = useState<'request' | 'report' | null>(null);
   const statLine = useMemo(() => {
     if (!stats) return null;
     return [
@@ -190,9 +193,9 @@ export function MissionPage({ onBack, onRequestMasjid, onReportProblem }: Missio
           <h3 className="px-1 mb-2 text-[13px] font-medium text-gray-500 dark:text-white/40">Help us get there</h3>
           <div className="rounded-2xl bg-white dark:bg-[#161616] border border-gray-200 dark:border-white/[0.08] divide-y divide-gray-100 dark:divide-white/[0.06] overflow-hidden">
             {[
-              { icon: Plus, title: 'Know a masjid we’re missing?', sub: 'Tell us and we’ll add it', onClick: onRequestMasjid },
-              { icon: Building2, title: 'Help run a masjid?', sub: 'Keep its times and events up to date', onClick: () => navigate('/join') },
-              { icon: TriangleAlert, title: 'Spotted a wrong time?', sub: 'Let us know so we can fix it', onClick: onReportProblem },
+              { icon: Plus, title: 'Know a masjid we’re missing?', sub: 'Tell us and we’ll add it', onClick: () => setForm('request') },
+              { icon: Building2, title: 'Help run a masjid?', sub: 'Ask for access to keep its times and events up to date', onClick: () => navigate('/request-access') },
+              { icon: TriangleAlert, title: 'Spotted a wrong time?', sub: 'Let us know so we can fix it', onClick: () => setForm('report') },
             ].map(({ icon: Icon, title, sub, onClick }) => (
               <button key={title} onClick={onClick} className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-gray-50 dark:hover:bg-white/[0.04] transition-colors">
                 <span className="shrink-0 w-9 h-9 rounded-xl bg-gray-100 dark:bg-white/[0.06] flex items-center justify-center">
@@ -208,6 +211,11 @@ export function MissionPage({ onBack, onRequestMasjid, onReportProblem }: Missio
           </div>
         </section>
       </main>
+
+      <Suspense fallback={null}>
+        {form === 'request' && <RequestMasjidModal onClose={() => setForm(null)} />}
+        {form === 'report' && <BugReportModal onClose={() => setForm(null)} />}
+      </Suspense>
     </div>
   );
 }

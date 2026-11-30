@@ -73,10 +73,11 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
     description:
       "Daimun connects masjid communities from Tampa Bay to Orlando, and soon all of Florida, with reliable iqama times, janazas and events, gathered from wherever each masjid publishes them.",
   },
-  "/join": {
-    title: "Add Your Masjid to Daimun",
+  // /join is the hidden sign-up for already-approved contributors; this is the public way in.
+  "/request-access": {
+    title: "Help Run Your Masjid on Daimun",
     description:
-      "Are you a masjid admin in Tampa Bay or Orlando? Add your masjid to Daimun so the community can find your prayer and iqama times.",
+      "Help run a masjid in Florida? Ask for access to keep its prayer and iqama times, janazas and events up to date on Daimun.",
   },
   "/android": {
     title: "Daimun for Android — Early Access",
