@@ -75,7 +75,10 @@ function MosqueQuickCard({
   onToggleUserVisibility,
   isTogglingVisibility,
   isFirst,
+  admins,
 }: {
+  /** emails of contributors assigned to this masjid (super admins only) */
+  admins?: string[];
   mosque: Mosque;
   onEdit: () => void;
   onHide: () => void;
@@ -154,6 +157,14 @@ function MosqueQuickCard({
             {autoSync && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                 <RefreshCw className="w-3 h-3" /> Auto-sync
+              </span>
+            )}
+            {!!admins?.length && (
+              <span
+                title={admins.join('\n')}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400"
+              >
+                <ShieldCheck className="w-3 h-3" /> {admins.length === 1 ? 'Admin' : `${admins.length} admins`}
               </span>
             )}
           </div>
@@ -887,6 +898,21 @@ export function AdminDashboard({
 
   const isSuperAdmin = adminScope === null && scopeLoaded;
 
+  // Super admins see which masajid have a contributor assigned
+  useEffect(() => {
+    if (isSuperAdmin && accessToken) fetchAllScopes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSuperAdmin, accessToken]);
+  const adminsByMosque = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const s of allScopes) {
+      for (const id of (s?.allowedMosqueIds || []) as string[]) {
+        map.set(id, [...(map.get(id) || []), s.email]);
+      }
+    }
+    return map;
+  }, [allScopes]);
+
   // Derive visible/hidden mosque lists (from scoped set)
   const visibleMosques = useMemo(() => scopedMosques.filter(m => !hiddenMosqueIds.has(m.id)), [scopedMosques, hiddenMosqueIds]);
   const hiddenMosques = useMemo(() => scopedMosques.filter(m => hiddenMosqueIds.has(m.id)), [scopedMosques, hiddenMosqueIds]);
@@ -1331,6 +1357,7 @@ export function AdminDashboard({
                   <motion.div key={mosque.id} {...stagger(0.12 + Math.min(idx * 0.04, 0.6))}>
                   <MosqueQuickCard
                     mosque={mosque}
+                    admins={isSuperAdmin ? adminsByMosque.get(mosque.id) : undefined}
                     isFirst={idx === 0}
                     onEdit={() => onEditMosque(mosque)}
                     onHide={() => {
