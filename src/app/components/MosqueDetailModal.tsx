@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { X, Bell, Star, MapPin, Share2, Edit2, Monitor, ExternalLink, Moon, Utensils, BookOpen, DoorClosed, Rows3, Flag, Printer, MessageCircle, Heart, Globe, RefreshCw } from 'lucide-react';
+import { X, Bell, Star, MapPin, Share2, Edit2, Monitor, ExternalLink, Moon, Utensils, BookOpen, DoorClosed, Rows3, Flag, Printer, MessageCircle, Heart, Globe, RefreshCw, Images } from 'lucide-react';
 import { toast } from 'sonner@2.0.3';
 import { useAuth } from './AuthContext';
 import { toHijri } from 'hijri-converter';
@@ -229,6 +229,20 @@ export function MosqueDetailModal({
               <span className="text-[11px] font-medium text-gray-500 dark:text-white/50">Directions</span>
             </a>
 
+            {/* Photos — the masjid's Google Maps listing: photos first, plus reviews, hours, parking */}
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mosque.name}, ${mosque.address}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex flex-col items-center gap-1.5 w-[72px] flex-shrink-0 py-2 rounded-2xl hover:bg-gray-100/80 dark:hover:bg-white/[0.05] transition-colors active:scale-90"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-12 h-12 rounded-full bg-gray-100 dark:bg-white/[0.08] flex items-center justify-center">
+                <Images className="w-5 h-5 text-gray-500 dark:text-white/50" strokeWidth={2} />
+              </div>
+              <span className="text-[11px] font-medium text-gray-500 dark:text-white/50">Photos</span>
+            </a>
+
             {/* Website */}
             {mosque.website && (
               <a
@@ -334,7 +348,8 @@ export function MosqueDetailModal({
               </button>
             )}
 
-            {/* TV Display (desktop only) */}
+            {/* TV Display (desktop, admins: it's for setting up a masjid's screen) */}
+            {isAdmin && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -348,6 +363,7 @@ export function MosqueDetailModal({
               </div>
               <span className="text-[11px] font-medium text-gray-500 dark:text-white/50">TV</span>
             </button>
+            )}
 
             {/* Report incorrect time — hidden for admins since they can edit directly */}
             {onReportTime && !isAdmin && (
@@ -365,7 +381,8 @@ export function MosqueDetailModal({
               </button>
             )}
 
-            {/* Masjid Landing Page */}
+            {/* Masjid Landing Page (admins: it's the link for the masjid's Google listing) */}
+            {isAdmin && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -385,9 +402,11 @@ export function MosqueDetailModal({
               </div>
               <span className="text-[11px] font-medium text-gray-500 dark:text-white/50">Page</span>
             </button>
+            )}
           </div>
 
-          {/* TV Display URL — desktop only, compact */}
+          {/* TV Display URL — desktop only, compact (admins) */}
+          {isAdmin && (
           <div className="hidden md:block bg-gray-50/80 dark:bg-white/[0.03] rounded-2xl p-4 border border-gray-100 dark:border-white/[0.06]">
             <div className="flex items-center gap-2.5 mb-2.5">
               <Monitor className="w-4 h-4 text-gray-500 dark:text-white/50 flex-shrink-0" strokeWidth={2} />
@@ -402,8 +421,10 @@ export function MosqueDetailModal({
             />
             <p className="text-[11px] text-gray-400 dark:text-white/30 mt-2">Click to select, then copy</p>
           </div>
+          )}
 
-          {/* Landing Page URL — shareable for Google listing etc. */}
+          {/* Landing Page URL — for the masjid's Google listing (admins) */}
+          {isAdmin && (
           <div className="bg-gray-50/80 dark:bg-white/[0.03] rounded-2xl p-4 border border-gray-100 dark:border-white/[0.06]">
             <div className="flex items-center gap-2.5 mb-2.5">
               <ExternalLink className="w-4 h-4 text-gray-500 dark:text-white/50 flex-shrink-0" strokeWidth={2} />
@@ -418,6 +439,7 @@ export function MosqueDetailModal({
             />
             <p className="text-[11px] text-gray-400 dark:text-white/30 mt-2">Use as your Google listing website</p>
           </div>
+          )}
 
           {/* Monthly Timetable link — hidden for now */}
           {/* <button
