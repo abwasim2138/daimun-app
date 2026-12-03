@@ -348,8 +348,7 @@ export function MosqueDetailModal({
               </button>
             )}
 
-            {/* TV Display (desktop, admins: it's for setting up a masjid's screen) */}
-            {isAdmin && (
+            {/* TV Display (desktop only) */}
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -363,7 +362,6 @@ export function MosqueDetailModal({
               </div>
               <span className="text-[11px] font-medium text-gray-500 dark:text-white/50">TV</span>
             </button>
-            )}
 
             {/* Report incorrect time — hidden for admins since they can edit directly */}
             {onReportTime && !isAdmin && (
@@ -405,8 +403,7 @@ export function MosqueDetailModal({
             )}
           </div>
 
-          {/* TV Display URL — desktop only, compact (admins) */}
-          {isAdmin && (
+          {/* TV Display URL — desktop only, compact */}
           <div className="hidden md:block bg-gray-50/80 dark:bg-white/[0.03] rounded-2xl p-4 border border-gray-100 dark:border-white/[0.06]">
             <div className="flex items-center gap-2.5 mb-2.5">
               <Monitor className="w-4 h-4 text-gray-500 dark:text-white/50 flex-shrink-0" strokeWidth={2} />
@@ -421,7 +418,6 @@ export function MosqueDetailModal({
             />
             <p className="text-[11px] text-gray-400 dark:text-white/30 mt-2">Click to select, then copy</p>
           </div>
-          )}
 
           {/* Landing Page URL — for the masjid's Google listing (admins) */}
           {isAdmin && (
