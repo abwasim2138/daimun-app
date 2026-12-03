@@ -264,10 +264,6 @@ export function MasjidLandingPage({ mosqueId, onBack }: MasjidLandingPageProps) 
                 from { fill-opacity: 0; }
                 to { fill-opacity: 0.12; }
               }
-              @keyframes logo-fade-in {
-                from { opacity: 0; transform: translateY(6px); }
-                to { opacity: 1; transform: translateY(0); }
-              }
               .geo-trace {
                 stroke-dasharray: 1;
                 stroke-dashoffset: 1;
@@ -351,24 +347,10 @@ export function MasjidLandingPage({ mosqueId, onBack }: MasjidLandingPageProps) 
             </button>
           </div>
 
-          {/* Mosque name / logo */}
-          {mosque.logoSvg ? (
-            <div className="mb-3">
-              <div
-                className="max-h-20 sm:max-h-24 w-auto [&>svg]:max-h-20 sm:[&>svg]:max-h-24 [&>svg]:w-auto [&>svg]:h-auto brightness-0 dark:brightness-0 dark:invert"
-                dangerouslySetInnerHTML={{ __html: mosque.logoSvg }}
-                role="img"
-                aria-label={mosque.name}
-                style={{ animation: 'logo-fade-in 0.8s ease-out both' }}
-              />
-              {/* Screen-reader accessible name */}
-              <h1 className="sr-only">{mosque.name}</h1>
-            </div>
-          ) : (
-            <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-white tracking-tight leading-tight mb-3">
-              {mosque.name}
-            </h1>
-          )}
+          {/* Mosque name */}
+          <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-white tracking-tight leading-tight mb-3">
+            {mosque.name}
+          </h1>
 
           {/* Address */}
           <a

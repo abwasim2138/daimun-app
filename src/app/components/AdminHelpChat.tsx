@@ -119,12 +119,6 @@ const KB: KBEntry[] = [
     category: 'events',
   },
   {
-    keywords: ['logo', 'image', 'upload', 'svg', 'monochrome'],
-    question: 'Masjid logo upload',
-    answer: `Uploaded images are auto-traced to monochrome SVG (canvas-based, Otsu's threshold). Results are crisp at any size and respect light/dark mode.\n\n**Tip:** Use high-contrast images with clean white/transparent backgrounds.`,
-    category: 'mosque',
-  },
-  {
     keywords: ['janaza', 'funeral', 'death'],
     question: 'Janaza alerts',
     answer: `Tap **"+ Janaza"** in the admin header. Janaza alerts show as prominent cards on the home screen for ALL users. Include deceased's name, hosting masjid, date/time, and notes.`,

@@ -231,7 +231,6 @@ export interface Mosque {
   eidInfo?: EidInfo; // Eid al-Fitr and Eid al-Adha specific program info
   offeredPrayers?: ('fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha')[]; // Which daily prayers the masjid holds — defaults to all five if omitted
   temporarilyHidden?: boolean; // Admin can temporarily hide from users while data is stale/being updated
-  logoSvg?: string; // SVG markup for the masjid's logo (traced from uploaded image by admin)
 }
 
 /** How to turn location back on for this site, in the visitor's own browser */

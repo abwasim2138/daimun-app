@@ -1,6 +1,6 @@
 import { toast } from 'sonner@2.0.3';
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { X, ChevronDown, MapPin, Pencil, Trash2, Plus, Bell, Calendar, Clock, Edit, Moon, ExternalLink, Upload, Image, Loader, PartyPopper } from 'lucide-react';
+import { X, ChevronDown, MapPin, Pencil, Trash2, Plus, Bell, Calendar, Clock, Edit, Moon, ExternalLink, PartyPopper } from 'lucide-react';
 import { Mosque, IqamaTime, JumuahTime, Event, Announcement, RamadanProgram, EidInfo, ScheduledTimeChange } from '../App';
 import { PrayerTimePicker } from './PrayerTimePicker';
 import { parseLocalDate } from '../utils/dateUtils';
@@ -9,7 +9,6 @@ import { sortEventsByProximity } from '../utils/eventSorter';
 import { recordPrayerAdjustment, serializeIqamaConfig } from '../utils/adminSuggestions';
 import { calculatePrayerTimes, formatPrayerTime } from '../utils/prayerTimes';
 import { validateAllIqamaTimes } from '../utils/iqamaValidation';
-import { traceImageToSvg, svgByteSize } from '../utils/imageToSvg';
 import { toHijri } from 'hijri-converter';
 import { SYNC_PROVIDER_NAME } from '../utils/syncSource';
 
@@ -152,111 +151,6 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  // ── Logo SVG state ─────────────────────────────────────────────────────
-  const [logoSvg, setLogoSvg] = useState<string | null>(mosque.logoSvg || null);
-  const [isTracingLogo, setIsTracingLogo] = useState(false);
-  const [logoError, setLogoError] = useState<string | null>(null);
-  const [logoRasterPreview, setLogoRasterPreview] = useState<string | null>(null);
-  const logoInputRef = useRef<HTMLInputElement>(null);
-  const [isDraggingLogo, setIsDraggingLogo] = useState(false);
-
-  const processLogoFile = async (file: File) => {
-    // Validate file type
-    const validTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
-    if (!validTypes.includes(file.type) && !file.name.toLowerCase().endsWith('.svg')) {
-      setLogoError('Please upload a PNG, JPG, WebP, or SVG image.');
-      return;
-    }
-
-    // Validate size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      setLogoError('Image must be under 5 MB.');
-      return;
-    }
-
-    setLogoError(null);
-
-    const isSvgFile = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
-
-    // For raster images: show instant preview + tracing spinner
-    // For SVGs: processing is near-instant (sanitize + flatten to monochrome), no preview needed
-    let previewUrl: string | null = null;
-    if (!isSvgFile) {
-      previewUrl = URL.createObjectURL(file);
-      setLogoRasterPreview(previewUrl);
-      setIsTracingLogo(true);
-      toast('Processing logo…', { duration: 2000 });
-    }
-
-    try {
-      const svg = await traceImageToSvg(file);
-
-      // Warn if the SVG is unusually large (> 200KB)
-      const size = svgByteSize(svg);
-      if (size > 200_000) {
-        setLogoError(`SVG is large (${Math.round(size / 1024)} KB). Consider a simpler image.`);
-      }
-
-      setLogoSvg(svg);
-      toast.success(isSvgFile ? 'Logo added' : 'Logo converted to SVG');
-    } catch (err) {
-      console.error('Logo processing error:', err);
-      setLogoError(isSvgFile ? 'Failed to process SVG.' : 'Failed to trace image. Try a simpler, flat-colored logo.');
-      toast.error(isSvgFile ? 'SVG processing failed' : 'Logo conversion failed');
-    } finally {
-      setIsTracingLogo(false);
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
-      setLogoRasterPreview(null);
-      // Reset input so the same file can be re-uploaded
-      if (logoInputRef.current) logoInputRef.current.value = '';
-    }
-  };
-
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    processLogoFile(file);
-  };
-
-  const handleLogoDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDraggingLogo(false);
-    const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    processLogoFile(file);
-  };
-
-  const handleLogoDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  const handleLogoDragEnter = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDraggingLogo(true);
-  };
-
-  const handleLogoDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    // Only leave if we're actually exiting the drop zone (not entering a child)
-    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-    setIsDraggingLogo(false);
-  };
-
-  const removeLogo = () => {
-    setLogoSvg(null);
-    setLogoError(null);
-    if (logoRasterPreview) {
-      URL.revokeObjectURL(logoRasterPreview);
-      setLogoRasterPreview(null);
-    }
-  };
-
   // Compute today's adhan times for validation (memoized, recalculates if calc method changes)
   const adhanTimeStrings = useMemo(() => {
     const adhan = calculatePrayerTimes(
@@ -344,7 +238,6 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
       ramadanProgram: formData.ramadanProgram,
       eidInfo: formData.eidInfo,
       offeredPrayers: Array.from(offeredPrayers),
-      logoSvg: logoSvg || '',  // Empty string clears the logo on the server
     };
 
     if (formData.address !== originalAddress) {
@@ -814,120 +707,6 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
             className="w-full px-3 py-2 border border-gray-300 dark:border-white/[0.15] bg-white dark:bg-[#282828] text-gray-900 dark:text-white placeholder:text-gray-400 dark:placeholder:text-white/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-white/40 transition-all"
             placeholder="e.g., Masjid Al-Noor"
           />
-        </div>
-
-        {/* ── Logo Upload ── */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-white/70 mb-1.5">
-            Masjid Logo
-          </label>
-
-          {logoSvg ? (
-            <div
-              className="space-y-2"
-              onDrop={handleLogoDrop}
-              onDragOver={handleLogoDragOver}
-              onDragEnter={handleLogoDragEnter}
-              onDragLeave={handleLogoDragLeave}
-            >
-              {/* SVG Preview */}
-              <div className={`relative bg-gray-50 dark:bg-[#282828] border rounded-lg p-4 flex items-center justify-center transition-colors ${isDraggingLogo ? 'border-blue-400 dark:border-blue-500 bg-blue-50 dark:bg-blue-900/10' : 'border-gray-200 dark:border-white/[0.1]'}`}>
-                <div
-                  className="max-h-24 w-full [&>svg]:max-h-24 [&>svg]:w-auto [&>svg]:mx-auto brightness-0 dark:brightness-0 dark:invert"
-                  dangerouslySetInnerHTML={{ __html: logoSvg }}
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-white/70 bg-gray-100 dark:bg-white/[0.08] border border-gray-200 dark:border-white/[0.1] rounded-lg hover:bg-gray-200 dark:hover:bg-white/[0.12] transition-colors active:scale-95"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Replace
-                </button>
-                <button
-                  type="button"
-                  onClick={removeLogo}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-900/20 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/20 transition-colors active:scale-95"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Remove
-                </button>
-                <span className="text-[10px] text-gray-400 dark:text-white/30 ml-auto">
-                  {Math.round(svgByteSize(logoSvg) / 1024)} KB
-                </span>
-              </div>
-            </div>
-          ) : logoRasterPreview ? (
-            <div className="space-y-2">
-              {/* Instant raster preview shown while SVG is being traced */}
-              <div className="relative bg-gray-50 dark:bg-[#282828] border border-gray-200 dark:border-white/[0.1] rounded-lg p-4 flex items-center justify-center overflow-hidden">
-                <img
-                  src={logoRasterPreview}
-                  alt="Logo preview"
-                  className="max-h-24 w-auto object-contain"
-                />
-                {/* Processing overlay */}
-                <div className="absolute inset-0 bg-white/70 dark:bg-black/50 flex flex-col items-center justify-center gap-2 rounded-lg">
-                  <Loader className="w-5 h-5 text-blue-500 dark:text-blue-400 animate-spin" />
-                  <span className="text-xs text-blue-600 dark:text-blue-400 font-medium">Converting to SVG…</span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => !isTracingLogo && logoInputRef.current?.click()}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); logoInputRef.current?.click(); } }}
-              onDrop={handleLogoDrop}
-              onDragOver={handleLogoDragOver}
-              onDragEnter={handleLogoDragEnter}
-              onDragLeave={handleLogoDragLeave}
-              className={`w-full flex flex-col items-center justify-center gap-2 py-6 border-2 border-dashed rounded-lg transition-all cursor-pointer ${
-                isTracingLogo ? 'opacity-50 cursor-not-allowed' : ''
-              } ${
-                isDraggingLogo
-                  ? 'border-blue-400 dark:border-blue-500 bg-blue-50 dark:bg-blue-900/10'
-                  : 'border-gray-300 dark:border-white/[0.15] hover:border-gray-400 dark:hover:border-white/[0.25] hover:bg-gray-50 dark:hover:bg-white/[0.03]'
-              }`}
-            >
-              {isTracingLogo ? (
-                <>
-                  <Loader className="w-5 h-5 text-gray-400 dark:text-white/40 animate-spin" />
-                  <span className="text-xs text-gray-500 dark:text-white/50">Converting to SVG...</span>
-                </>
-              ) : isDraggingLogo ? (
-                <>
-                  <Upload className="w-5 h-5 text-blue-500 dark:text-blue-400" />
-                  <span className="text-xs text-blue-600 dark:text-blue-400">Drop image here</span>
-                </>
-              ) : (
-                <>
-                  <Image className="w-5 h-5 text-gray-400 dark:text-white/40" />
-                  <span className="text-xs text-gray-500 dark:text-white/50">Drop image here or click to upload</span>
-                  <span className="text-[10px] text-gray-400 dark:text-white/30">PNG, JPG, or SVG — flat logos work best</span>
-                </>
-              )}
-            </div>
-          )}
-
-          <input
-            ref={logoInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"
-            onChange={handleLogoUpload}
-            className="hidden"
-          />
-
-          {logoError && (
-            <p className="text-xs text-amber-600 dark:text-amber-400 mt-1.5">{logoError}</p>
-          )}
-
-          <p className="text-xs text-gray-500 dark:text-white/40 mt-1">
-            Upload your masjid's logo. Raster images will be auto-traced to SVG. Displayed on the masjid's landing page.
-          </p>
         </div>
 
         <div>
