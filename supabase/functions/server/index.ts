@@ -220,11 +220,11 @@ function milesBetween(lat1: number, lng1: number, lat2: number, lng2: number): n
  * JSON response a browser may keep for a minute and re-check cheaply: the body's
  * hash is the ETag, so a repeat poll that hasn't changed costs a 304 with no body.
  */
-async function cacheableJson(c: any, body: unknown, maxAgeSeconds = 60): Promise<Response> {
+async function cacheableJson(c: any, body: unknown, maxAgeSeconds = 60, visibility: 'public' | 'private' = 'public'): Promise<Response> {
   const text = JSON.stringify(body);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   const etag = `"${Array.from(digest.slice(0, 12)).map((b) => b.toString(16).padStart(2, '0')).join('')}"`;
-  const headers = { 'Cache-Control': `public, max-age=${maxAgeSeconds}${maxAgeSeconds === 0 ? ', must-revalidate' : ''}`, 'ETag': etag };
+  const headers = { 'Cache-Control': `${visibility}, max-age=${maxAgeSeconds}${maxAgeSeconds === 0 ? ', must-revalidate' : ''}`, 'ETag': etag };
   // The gateway may weaken the tag (W/"…") on the way out, so compare without that prefix.
   const sent = (c.req.header('If-None-Match') ?? '').split(',').map((t: string) => t.trim().replace(/^W\//, ''));
   if (sent.includes(etag)) return new Response(null, { status: 304, headers });
@@ -278,7 +278,8 @@ app.get('/mosques', async (c) => {
       total: mosques.length,
       totalVisible: mosques.filter((m: any) => !m.temporarilyHidden).length,
       nextOffset: hasLocation && offset + limit < mosques.length ? offset + limit : null,
-    });
+    // The URL carries the visitor's rough position: only their own browser may keep it.
+    }, 60, 'private');
   } catch (error) {
     console.log(`Error fetching mosques: ${error}`);
     return c.json({ error: 'Failed to fetch mosques', details: String(error) }, 500);

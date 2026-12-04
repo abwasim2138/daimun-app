@@ -120,7 +120,8 @@ function nearbyQuery(coords: { lat: number; lng: number } | null): string {
     for (const [id] of recents) ids.add(id);
   } catch { /* favorites and recents are optional */ }
   const idParam = ids.size ? `&ids=${[...ids].slice(0, 50).map(encodeURIComponent).join(',')}` : '';
-  return `?lat=${coords.lat.toFixed(3)}&lng=${coords.lng.toFixed(3)}&limit=${NEARBY_LIMIT}${idParam}`;
+  // Two decimals is about 1 km: plenty to pick the nearest masajid, without sending a precise position.
+  return `?lat=${coords.lat.toFixed(2)}&lng=${coords.lng.toFixed(2)}&limit=${NEARBY_LIMIT}${idParam}`;
 }
 
 /** Straight-line miles between two points (only used to notice the visitor has moved). */
@@ -443,6 +444,9 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   const [totalVisible, setTotalVisible] = useState(0);
   const fetchCenterRef = useRef<{ lat: number; lng: number } | null>(_startupCoords);
   const ensureAllRef = useRef<Promise<void> | null>(null);
+  // The full list could not be loaded, so stop waiting for it (timetable, deep links, search).
+  const [fullLoadFailed, setFullLoadFailed] = useState(false);
+  const requestedIdsRef = useRef<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -843,8 +847,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   // Fetch mosques from the edge function: the nearby set while we only know roughly
   // where the visitor is, otherwise everything.
   const fetchMosques = async () => {
+    const near = allLoadedRef.current ? '' : nearbyQuery(fetchCenterRef.current);
     try {
-      const near = allLoadedRef.current ? '' : nearbyQuery(fetchCenterRef.current);
       const response = await fetchWithRetry(`${API_URL}/mosques${near}`, {
         headers: {
           'apikey': publicAnonKey,
@@ -866,9 +870,11 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
       }
       if (data.total !== undefined) { setTotalMosques(data.total); setTotalVisible(data.totalVisible ?? data.total); }
       applyFetched(fetched, data.total === undefined);
+      if (data.total === undefined) setFullLoadFailed(false);
       setIsLoading(false);
     } catch (error) {
       console.error('Error fetching mosques:', error);
+      if (!near) setFullLoadFailed(true);
       const reason = (error as Error).name === 'AbortError'
         ? 'Server not responding (timed out after all retries). The edge function may be cold-starting — try again in a minute.'
         : `Unable to load mosques: ${(error as Error).message}`;
@@ -889,12 +895,14 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
             headers: { 'apikey': publicAnonKey, 'Authorization': `Bearer ${publicAnonKey}` },
             cache: 'no-cache',
           });
-          if (response.ok) {
-            const data = await response.json();
-            if ((data.mosques || []).length > 0) applyFetched(data.mosques, true);
-          }
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          if ((data.mosques || []).length === 0) throw new Error('empty list');
+          applyFetched(data.mosques, true);
+          setFullLoadFailed(false);
         } catch (err) {
           console.error('Error loading all mosques:', err);
+          setFullLoadFailed(true);
         } finally {
           ensureAllRef.current = null;
         }
@@ -1043,16 +1051,36 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
   // Everything below needs the full list, so fetch the rest once one of them applies.
   const searching = searchQuery.trim() !== '';
+  // A search runs over the nearby set until the rest arrives; don't call it empty meanwhile.
+  const searchPending = searching && !allLoaded && !fullLoadFailed;
   useEffect(() => {
     if (searching || isWheel || isAuthenticated || adminMode || deepLinkMosqueId || timetableMosqueId) {
       ensureAllMosques();
     }
   }, [searching, isWheel, isAuthenticated, adminMode, deepLinkMosqueId, timetableMosqueId]);
 
-  // A janaza alert can be for a masjid outside the nearby set.
+  // A janaza alert can be for a masjid outside the nearby set: fetch just those masajid
+  // (once each), and only after the first list is in so we don't race it.
   useEffect(() => {
-    if (!allLoaded && janazas.some(j => !mosques.some(m => m.id === j.mosqueId))) ensureAllMosques();
-  }, [janazas, mosques, allLoaded]);
+    if (allLoaded || isLoading) return;
+    const have = new Set(mosques.map(m => m.id));
+    const missing = [...new Set(janazas.map(j => j.mosqueId))]
+      .filter(id => id && !have.has(id) && !requestedIdsRef.current.has(id));
+    if (missing.length === 0) return;
+    missing.forEach(id => requestedIdsRef.current.add(id));
+    (async () => {
+      try {
+        const response = await fetchWithRetry(`${API_URL}/mosques?ids=${missing.slice(0, 50).map(encodeURIComponent).join(',')}`, {
+          headers: { 'apikey': publicAnonKey, 'Authorization': `Bearer ${publicAnonKey}` },
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if ((data.mosques || []).length > 0) applyFetched(data.mosques, false);
+      } catch (err) {
+        console.error('Error loading janaza masajid:', err);
+      }
+    })();
+  }, [janazas, mosques, allLoaded, isLoading]);
 
   // Remember where they were (for choosing what to fetch next visit), and if they
   // are now far from the area we fetched, fetch the masajid around their new position.
@@ -1281,14 +1309,14 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         setSelectedMosqueForDetail(mosque);
         setIsDetailModalOpen(true);
       } else {
-        if (!allLoaded) return; // may simply be outside the nearby set; the full list is on its way
+        if (!allLoaded && !fullLoadFailed) return; // may simply be outside the nearby set; the full list is on its way
         console.warn('[Deep Link] Mosque not found:', deepLinkMosqueId);
         alert(`Masjid not found. The link may be outdated or the masjid may have been removed.`);
         // Navigate back to home
         navigate('/');
       }
     }
-  }, [deepLinkMosqueId, isLoading, mosques, allLoaded]);
+  }, [deepLinkMosqueId, isLoading, mosques, allLoaded, fullLoadFailed]);
 
   // Refresh mosques
   const handleRefresh = async () => {
@@ -1974,7 +2002,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
       );
     }
     // If mosque not loaded yet, show loading
-    if (isLoading || !allLoaded) {
+    if (isLoading || (!allLoaded && !fullLoadFailed)) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-[#0A0A0A]">
           <div className="text-gray-400 dark:text-white/30 text-sm">Loading timetable…</div>
@@ -2399,7 +2427,11 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                   />
                 )}
 
-                {filteredMosques.length === 0 ? (
+                {filteredMosques.length === 0 && searchPending ? (
+                  <div className="text-center py-12 text-gray-500 dark:text-white/45">
+                    <p>Searching all masajid…</p>
+                  </div>
+                ) : filteredMosques.length === 0 ? (
                   <div className="text-center py-12 text-gray-500 dark:text-white/45">
                     <p>{searchQuery ? 'No matching masajid' : 'No masajid found'}</p>
                     {searchQuery && (
@@ -2488,7 +2520,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 })}
 
                 {/* Load More Button: the nearby set runs out before the list does */}
-                {(displayCount < filteredMosques.length || !allLoaded) && (
+                {!searchPending && (displayCount < filteredMosques.length || !allLoaded) && (
                   <div className={`text-center pt-6 ${isWheel ? 'hidden lg:block' : ''}`}>
                     <button
                       disabled={loadingMore}
