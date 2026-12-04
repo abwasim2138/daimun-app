@@ -207,12 +207,41 @@ function applyMatureScheduledChanges(mosque: any): boolean {
   return modified;
 }
 
+/** Great-circle distance in miles; only used to order masajid, so precision doesn't matter. */
+function milesBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLng = (lng2 - lng1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(a));
+}
+
+/**
+ * JSON response a browser may keep for a minute and re-check cheaply: the body's
+ * hash is the ETag, so a repeat poll that hasn't changed costs a 304 with no body.
+ */
+async function cacheableJson(c: any, body: unknown, maxAgeSeconds = 60): Promise<Response> {
+  const text = JSON.stringify(body);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  const etag = `"${Array.from(digest.slice(0, 12)).map((b) => b.toString(16).padStart(2, '0')).join('')}"`;
+  const headers = { 'Cache-Control': `public, max-age=${maxAgeSeconds}${maxAgeSeconds === 0 ? ', must-revalidate' : ''}`, 'ETag': etag };
+  // The gateway may weaken the tag (W/"…") on the way out, so compare without that prefix.
+  const sent = (c.req.header('If-None-Match') ?? '').split(',').map((t: string) => t.trim().replace(/^W\//, ''));
+  if (sent.includes(etag)) return new Response(null, { status: 304, headers });
+  return new Response(text, { status: 200, headers: { ...headers, 'Content-Type': 'application/json' } });
+}
+
+// GET /mosques            → every masjid (what the native apps and older web builds use)
+// GET /mosques?lat&lng    → the nearest `limit` (default 20, max 100) starting at `offset`,
+//                           plus any masjid in `ids` (comma list, max 50: favorites, etc.),
+//                           with `total` (all masajid) and `nextOffset` (null when no more)
+// GET /mosques?ids=a,b    → just those masajid
 app.get('/mosques', async (c) => {
   try {
-    const mosques = await kv.getByPrefix('mosque:');
+    const mosques = (await kv.getByPrefix('mosque:')) || [];
     // Lazily apply mature scheduled changes
     const savePromises: Promise<void>[] = [];
-    for (const mosque of (mosques || [])) {
+    for (const mosque of mosques) {
       if (applyMatureScheduledChanges(mosque)) {
         savePromises.push(kv.set(`mosque:${mosque.id}`, mosque));
       }
@@ -220,7 +249,34 @@ app.get('/mosques', async (c) => {
     if (savePromises.length > 0) {
       await Promise.all(savePromises);
     }
-    return c.json({ mosques: mosques || [] });
+
+    const lat = Number.parseFloat(c.req.query('lat') ?? '');
+    const lng = Number.parseFloat(c.req.query('lng') ?? '');
+    const hasLocation = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+    const ids = (c.req.query('ids') ?? '').split(',').map((id) => id.trim()).filter(Boolean).slice(0, 50);
+    // The full list is what the native apps read right after an admin edits, so it is
+    // re-checked every time (a 304 when unchanged) rather than kept for a minute.
+    if (!hasLocation && ids.length === 0) return await cacheableJson(c, { mosques }, 0);
+
+    const limit = Math.min(100, Math.max(1, Number.parseInt(c.req.query('limit') ?? '', 10) || 20));
+    const offset = Math.max(0, Number.parseInt(c.req.query('offset') ?? '', 10) || 0);
+    const picked = new Map<string, any>();
+    if (hasLocation) {
+      const byDistance = mosques
+        .map((m: any) => ({ m, d: Number.isFinite(m.latitude) && Number.isFinite(m.longitude) ? milesBetween(lat, lng, m.latitude, m.longitude) : Infinity }))
+        .sort((x: any, y: any) => x.d - y.d);
+      for (const { m } of byDistance.slice(offset, offset + limit)) picked.set(m.id, m);
+    }
+    const byId = new Map(mosques.map((m: any) => [m.id, m]));
+    for (const id of ids) {
+      const m = byId.get(id);
+      if (m) picked.set(id, m);
+    }
+    return await cacheableJson(c, {
+      mosques: [...picked.values()],
+      total: mosques.length,
+      nextOffset: hasLocation && offset + limit < mosques.length ? offset + limit : null,
+    });
   } catch (error) {
     console.log(`Error fetching mosques: ${error}`);
     return c.json({ error: 'Failed to fetch mosques', details: String(error) }, 500);
@@ -247,6 +303,7 @@ app.post('/mosques', requireAuth, requireSuperAdmin, async (c) => {
   try {
     const body = await c.req.json();
     const id = body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    delete body.logoSvg;
     const mosque = { id, ...body, events: body.events || [], updatedAt: new Date().toISOString() };
     await kv.set(`mosque:${id}`, mosque);
     return c.json({ success: true, mosque });
@@ -262,7 +319,9 @@ app.put('/mosques/:id', requireAuth, requireMosqueAccess('id'), async (c) => {
     const updates = await c.req.json();
     const existingMosque = await kv.get(`mosque:${id}`);
     if (!existingMosque) return c.json({ error: 'Mosque not found' }, 404);
+    delete updates.logoSvg;
     const updatedMosque = { ...existingMosque, ...updates, id, updatedAt: new Date().toISOString() };
+    delete updatedMosque.logoSvg;
     await kv.set(`mosque:${id}`, updatedMosque);
     return c.json({ success: true, mosque: updatedMosque });
   } catch (error) {

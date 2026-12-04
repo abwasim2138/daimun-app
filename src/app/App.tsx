@@ -471,8 +471,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   const [locationBlocked, setLocationBlocked] = useState(false);
   // Experimental mobile wheel view (Beta). Mobile/tablet only; desktop always shows the card grid.
   const [listView, setListView] = useState<'list' | 'wheel'>(() => {
-    // The wheel is the default for now; anyone who has picked List keeps it.
-    try { return localStorage.getItem('daimun-list-view') === 'list' ? 'list' : 'wheel'; } catch { return 'wheel'; }
+    // The list is the default; the wheel stays an opt-in Beta for anyone who has picked it.
+    try { return localStorage.getItem('daimun-list-view') === 'wheel' ? 'wheel' : 'list'; } catch { return 'list'; }
   });
   const changeListView = (v: 'list' | 'wheel') => {
     setListView(v);
