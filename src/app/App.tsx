@@ -25,6 +25,7 @@ import { SearchBar } from './components/SearchBar';
 import { SmartSearchCard, isInformationalSearch } from './components/SmartSearchCard';
 import { MasjidWheelView } from './components/MasjidWheelView';
 import { useSmartRecents, withRecentsFirst } from './utils/useSmartRecents';
+import { loadRecents } from './utils/smartRecents';
 import { ThemeProvider } from './components/ThemeProvider';
 import { UpcomingPrayerCard } from './components/UpcomingPrayerCard';
 import { RamadanCountdown } from './components/RamadanCountdown';
@@ -89,7 +90,60 @@ const _preflightHeaders = {
   'apikey': publicAnonKey,
   'Authorization': `Bearer ${publicAnonKey}`,
 };
-const _mosquesPreflight = fetch(`${API_URL}/mosques`, { headers: _preflightHeaders })
+// Nearby-first: when we already know roughly where the visitor is, ask for just the
+// nearest masajid (plus their favorites and recents) instead of every masjid. The
+// rest is fetched only when something needs it (search, Load More, admin, deep links).
+const NEARBY_LIMIT = 20;
+const LAST_COORDS_KEY = 'daimun-last-coords';
+
+/** Rough position to fetch around: a recent fix, their ZIP, or wherever they last were. */
+function startupCoords(): { lat: number; lng: number } | null {
+  const ok = (p: any) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng);
+  try {
+    const fix = JSON.parse(localStorage.getItem('userLocation') || 'null');
+    if (ok(fix)) return { lat: fix.lat, lng: fix.lng };
+    const zip = cachedZip();
+    if (zip && ok(zip)) return { lat: zip.lat, lng: zip.lng };
+    const last = JSON.parse(localStorage.getItem(LAST_COORDS_KEY) || 'null');
+    if (ok(last)) return { lat: last.lat, lng: last.lng };
+  } catch { /* private mode / bad JSON: fall back to the full list */ }
+  return null;
+}
+
+/** Query string for the nearest masajid, or '' when the full list is the right ask. */
+function nearbyQuery(coords: { lat: number; lng: number } | null): string {
+  if (!coords) return '';
+  const ids = new Set<string>();
+  try {
+    for (const id of JSON.parse(localStorage.getItem('mosqueFavorites') || '[]')) ids.add(String(id));
+    const recents = Object.entries(loadRecents()).sort((a, b) => b[1].t - a[1].t).slice(0, 10);
+    for (const [id] of recents) ids.add(id);
+  } catch { /* favorites and recents are optional */ }
+  const idParam = ids.size ? `&ids=${[...ids].slice(0, 50).map(encodeURIComponent).join(',')}` : '';
+  return `?lat=${coords.lat.toFixed(3)}&lng=${coords.lng.toFixed(3)}&limit=${NEARBY_LIMIT}${idParam}`;
+}
+
+/** Straight-line miles between two points (only used to notice the visitor has moved). */
+function milesApart(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2
+    + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+}
+
+/** Pages that need every masjid, or that a signed-in admin is likely to be on, skip nearby-first. */
+function wantsFullListAtStartup(): boolean {
+  try {
+    if (localStorage.getItem('daimun-list-view') === 'wheel') return true;
+    if (Object.keys(localStorage).some((k) => k.startsWith('sb-') && k.endsWith('-auth-token'))) return true;
+    return /admin|edit|masjid|mosque|timetable|\/tv\b/i.test(location.pathname + location.search + location.hash);
+  } catch {
+    return true;
+  }
+}
+
+const _startupCoords = wantsFullListAtStartup() ? null : startupCoords();
+const _mosquesPreflight = fetch(`${API_URL}/mosques${nearbyQuery(_startupCoords)}`, { headers: _preflightHeaders })
   .then(r => r.ok ? r.json() : null)
   .catch(() => null);
 const _janazasPreflight = fetch(`${API_URL}/janazas`, { headers: _preflightHeaders })
@@ -381,6 +435,14 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
   const { isAuthenticated, isLoading: authLoading, accessToken, logout } = useAuth();
 
   const [mosques, setMosques] = useState<Mosque[]>([]);
+  // False while `mosques` holds only the nearby set; true once it is every masjid.
+  const [allLoaded, setAllLoaded] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const allLoadedRef = useRef(false);
+  const [totalMosques, setTotalMosques] = useState(0);
+  const [totalVisible, setTotalVisible] = useState(0);
+  const fetchCenterRef = useRef<{ lat: number; lng: number } | null>(_startupCoords);
+  const ensureAllRef = useRef<Promise<void> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -759,14 +821,36 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     throw new Error('fetchWithRetry: unreachable');
   };
 
-  // Fetch mosques from the edge function
+  // Put a fetched list into state. A full list replaces what we have; a nearby set is
+  // merged in (newer copies win) and never shrinks a list that is already complete.
+  const applyFetched = (fetched: Mosque[], isFull: boolean) => {
+    const merged = mergeMosqueTimestamps(fetched);
+    if (isFull) {
+      allLoadedRef.current = true;
+      setAllLoaded(true);
+      setTotalMosques(merged.length);
+      setMosques(merged);
+    } else {
+      setMosques(prev => {
+        if (allLoadedRef.current) return prev;
+        const byId = new Map(prev.map(m => [m.id, m] as const));
+        for (const m of merged) byId.set(m.id, m);
+        return [...byId.values()];
+      });
+    }
+  };
+
+  // Fetch mosques from the edge function: the nearby set while we only know roughly
+  // where the visitor is, otherwise everything.
   const fetchMosques = async () => {
     try {
-      const response = await fetchWithRetry(`${API_URL}/mosques`, {
+      const near = allLoadedRef.current ? '' : nearbyQuery(fetchCenterRef.current);
+      const response = await fetchWithRetry(`${API_URL}/mosques${near}`, {
         headers: {
           'apikey': publicAnonKey,
           'Authorization': `Bearer ${publicAnonKey}`,
         },
+        cache: 'no-cache', // revalidate (a 304 when nothing changed) so edits show straight away
       });
 
       if (!response.ok) {
@@ -780,7 +864,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         await initializeDatabase();
         return;
       }
-      setMosques(mergeMosqueTimestamps(fetched));
+      if (data.total !== undefined) { setTotalMosques(data.total); setTotalVisible(data.totalVisible ?? data.total); }
+      applyFetched(fetched, data.total === undefined);
       setIsLoading(false);
     } catch (error) {
       console.error('Error fetching mosques:', error);
@@ -791,6 +876,31 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
       setIsLoading(false);
       setIsRefreshing(false);
     }
+  };
+
+  // Make sure `mosques` is every masjid (search, Load More, admin, deep links, wheel).
+  const ensureAllMosques = (): Promise<void> => {
+    // No fetch center: the full list was what we asked for at startup, so it is already coming.
+    if (allLoadedRef.current || !fetchCenterRef.current) return Promise.resolve();
+    if (!ensureAllRef.current) {
+      ensureAllRef.current = (async () => {
+        try {
+          const response = await fetchWithRetry(`${API_URL}/mosques`, {
+            headers: { 'apikey': publicAnonKey, 'Authorization': `Bearer ${publicAnonKey}` },
+            cache: 'no-cache',
+          });
+          if (response.ok) {
+            const data = await response.json();
+            if ((data.mosques || []).length > 0) applyFetched(data.mosques, true);
+          }
+        } catch (err) {
+          console.error('Error loading all mosques:', err);
+        } finally {
+          ensureAllRef.current = null;
+        }
+      })();
+    }
+    return ensureAllRef.current;
   };
 
   // Initialize database with sample data
@@ -868,7 +978,8 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         _preflightConsumed = true;
         const preflight = await _mosquesPreflight;
         if (!cancelled && preflight?.mosques?.length > 0) {
-          setMosques(mergeMosqueTimestamps(preflight.mosques));
+          if (preflight.total !== undefined) { setTotalMosques(preflight.total); setTotalVisible(preflight.totalVisible ?? preflight.total); }
+          applyFetched(preflight.mosques, preflight.total === undefined);
           setIsLoading(false);
           return;
         }
@@ -929,6 +1040,33 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     });
     return () => { cancelled = true; };
   }, []);
+
+  // Everything below needs the full list, so fetch the rest once one of them applies.
+  const searching = searchQuery.trim() !== '';
+  useEffect(() => {
+    if (searching || isWheel || isAuthenticated || adminMode || deepLinkMosqueId || timetableMosqueId) {
+      ensureAllMosques();
+    }
+  }, [searching, isWheel, isAuthenticated, adminMode, deepLinkMosqueId, timetableMosqueId]);
+
+  // A janaza alert can be for a masjid outside the nearby set.
+  useEffect(() => {
+    if (!allLoaded && janazas.some(j => !mosques.some(m => m.id === j.mosqueId))) ensureAllMosques();
+  }, [janazas, mosques, allLoaded]);
+
+  // Remember where they were (for choosing what to fetch next visit), and if they
+  // are now far from the area we fetched, fetch the masajid around their new position.
+  useEffect(() => {
+    if (!userLocation) return;
+    try {
+      localStorage.setItem(LAST_COORDS_KEY, JSON.stringify({ lat: +userLocation.lat.toFixed(2), lng: +userLocation.lng.toFixed(2) }));
+    } catch { /* private mode */ }
+    const center = fetchCenterRef.current;
+    // No center means the full list was asked for at startup, so there is nothing to top up.
+    if (allLoadedRef.current || !center || milesApart(center, userLocation) < 15) return;
+    fetchCenterRef.current = userLocation;
+    fetchMosques();
+  }, [userLocation]);
 
   // Add janaza
   const handleAddJanaza = async (mosqueId: string, dateTime: string, notes: string) => {
@@ -1143,13 +1281,14 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
         setSelectedMosqueForDetail(mosque);
         setIsDetailModalOpen(true);
       } else {
+        if (!allLoaded) return; // may simply be outside the nearby set; the full list is on its way
         console.warn('[Deep Link] Mosque not found:', deepLinkMosqueId);
         alert(`Masjid not found. The link may be outdated or the masjid may have been removed.`);
         // Navigate back to home
         navigate('/');
       }
     }
-  }, [deepLinkMosqueId, isLoading, mosques]);
+  }, [deepLinkMosqueId, isLoading, mosques, allLoaded]);
 
   // Refresh mosques
   const handleRefresh = async () => {
@@ -1835,7 +1974,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
       );
     }
     // If mosque not loaded yet, show loading
-    if (isLoading) {
+    if (isLoading || !allLoaded) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-[#0A0A0A]">
           <div className="text-gray-400 dark:text-white/30 text-sm">Loading timetable…</div>
@@ -1991,7 +2130,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
 
       {showHero && (
         <Suspense fallback={null}>
-          <DesktopHero mosqueCount={mosques.length} prayerWindow={prayerTheme.window} />
+          <DesktopHero mosqueCount={allLoaded ? mosques.length : totalMosques} prayerWindow={prayerTheme.window} />
         </Suspense>
       )}
 
@@ -2147,7 +2286,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 {/* Mini hero — mobile/tablet only; desktop gets the full hero above the header */}
                 {!searchQuery && showHero && (
                   <div className={`lg:hidden ${!hasAnimatedRef.current ? 'animate-card-enter' : ''}`} style={!hasAnimatedRef.current ? { animationDelay: '160ms' } : undefined}>
-                    <MobileMiniHero mosqueCount={mosques.length} prayerWindow={prayerTheme.window} />
+                    <MobileMiniHero mosqueCount={allLoaded ? mosques.length : totalMosques} prayerWindow={prayerTheme.window} />
                   </div>
                 )}
 
@@ -2272,7 +2411,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 {/* List / Wheel (Beta) switch — mobile & tablet only */}
                 <div className="lg:hidden flex items-center justify-between pt-1">
                   <span className="text-[13px] text-gray-500 dark:text-white/45">
-                    {filteredMosques.length} masajid
+                    {allLoaded ? filteredMosques.length : Math.max(totalVisible, filteredMosques.length)} masajid
                     {!isWheel && !searchQuery.trim() && recentIds.length > 0 && (
                       <>
                         {' · '}
@@ -2348,14 +2487,25 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                   );
                 })}
 
-                {/* Load More Button */}
-                {displayCount < filteredMosques.length && (
+                {/* Load More Button: the nearby set runs out before the list does */}
+                {(displayCount < filteredMosques.length || !allLoaded) && (
                   <div className={`text-center pt-6 ${isWheel ? 'hidden lg:block' : ''}`}>
                     <button
-                      onClick={() => setDisplayCount(prev => Math.min(prev + ITEMS_PER_PAGE, filteredMosques.length))}
-                      className="px-6 py-3 bg-white dark:bg-white/10 hover:bg-gray-50 dark:hover:bg-white/15 border border-gray-200 dark:border-white/[0.1] rounded-xl text-gray-900 dark:text-white font-medium transition-all hover:shadow-md"
+                      disabled={loadingMore}
+                      onClick={async () => {
+                        const needMore = displayCount + ITEMS_PER_PAGE > filteredMosques.length && !allLoadedRef.current;
+                        if (needMore) {
+                          setLoadingMore(true);
+                          await ensureAllMosques();
+                          setLoadingMore(false);
+                        }
+                        setDisplayCount(prev => prev + ITEMS_PER_PAGE);
+                      }}
+                      className="px-6 py-3 bg-white dark:bg-white/10 hover:bg-gray-50 dark:hover:bg-white/15 border border-gray-200 dark:border-white/[0.1] rounded-xl text-gray-900 dark:text-white font-medium transition-all hover:shadow-md disabled:opacity-60"
                     >
-                      Load More ({filteredMosques.length - displayCount} remaining)
+                      {loadingMore
+                        ? 'Loading…'
+                        : `Load More (${Math.max(0, (allLoaded ? filteredMosques.length : Math.max(totalVisible, filteredMosques.length)) - displayCount)} remaining)`}
                     </button>
                   </div>
                 )}

@@ -234,7 +234,8 @@ async function cacheableJson(c: any, body: unknown, maxAgeSeconds = 60): Promise
 // GET /mosques            → every masjid (what the native apps and older web builds use)
 // GET /mosques?lat&lng    → the nearest `limit` (default 20, max 100) starting at `offset`,
 //                           plus any masjid in `ids` (comma list, max 50: favorites, etc.),
-//                           with `total` (all masajid) and `nextOffset` (null when no more)
+//                           with `total` (all masajid), `totalVisible` (not hidden by an
+//                           admin) and `nextOffset` (null when no more)
 // GET /mosques?ids=a,b    → just those masajid
 app.get('/mosques', async (c) => {
   try {
@@ -275,6 +276,7 @@ app.get('/mosques', async (c) => {
     return await cacheableJson(c, {
       mosques: [...picked.values()],
       total: mosques.length,
+      totalVisible: mosques.filter((m: any) => !m.temporarilyHidden).length,
       nextOffset: hasLocation && offset + limit < mosques.length ? offset + limit : null,
     });
   } catch (error) {
