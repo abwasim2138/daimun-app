@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Moon, Star } from 'lucide-react';
 
 interface TahajjudCardProps {
@@ -5,8 +6,19 @@ interface TahajjudCardProps {
     maghribAdhanTime: string; // e.g., "7:15 PM"
     fajrAdhanTime: string;    // e.g., "5:30 AM"
     ishaAdhanTime: string;    // e.g., "8:30 PM"
-    visible: boolean;         // true when in the Tahajjud window (after Isha or before Fajr)
+    ishaIqamaTime: string;    // e.g., "8:45 PM" — the card appears an hour after this
   };
+}
+
+/** The card waits until Isha is well over, so it doesn't compete with Isha itself. */
+const SHOW_AFTER_ISHA_MIN = 60;
+
+/** Night window: from an hour after Isha iqama until Fajr adhan (handles crossing midnight). */
+function inTahajjudWindow(nowMin: number, ishaIqamaMin: number, fajrAdhanMin: number): boolean {
+  const start = (ishaIqamaMin + SHOW_AFTER_ISHA_MIN) % (24 * 60);
+  return start > fajrAdhanMin
+    ? nowMin >= start || nowMin < fajrAdhanMin // starts before midnight
+    : nowMin >= start && nowMin < fajrAdhanMin; // starts after midnight (very late Isha)
 }
 
 /**
@@ -60,17 +72,24 @@ function calculateLastThirdStart(maghribMinutes: number, fajrMinutes: number): n
 }
 
 export function TahajjudCard({ data }: TahajjudCardProps) {
-  const { maghribAdhanTime, fajrAdhanTime, ishaAdhanTime, visible } = data;
+  const { maghribAdhanTime, fajrAdhanTime, ishaAdhanTime, ishaIqamaTime } = data;
 
-  if (!visible || !ishaAdhanTime || !maghribAdhanTime || !fajrAdhanTime) {
+  // Re-check every minute so the card appears (and leaves) on time while the page is open
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const maghribMin = parseToMinutes(maghribAdhanTime || '');
+  const fajrMin = parseToMinutes(fajrAdhanTime || '');
+  const ishaMin = parseToMinutes(ishaAdhanTime || '');
+  const ishaIqamaMin = parseToMinutes(ishaIqamaTime || '');
+
+  if (maghribMin === null || fajrMin === null || ishaMin === null || ishaIqamaMin === null) {
     return null;
   }
-
-  const maghribMin = parseToMinutes(maghribAdhanTime);
-  const fajrMin = parseToMinutes(fajrAdhanTime);
-  const ishaMin = parseToMinutes(ishaAdhanTime);
-
-  if (maghribMin === null || fajrMin === null || ishaMin === null) {
+  if (!inTahajjudWindow(now.getHours() * 60 + now.getMinutes(), ishaIqamaMin, fajrMin)) {
     return null;
   }
 

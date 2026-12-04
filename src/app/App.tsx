@@ -1907,13 +1907,13 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
     return { maghribPassed, currentDay: dayOfWeek };
   }, [mosques, sortedMosques, favorites]);
 
-  // Compute Tahajjud card data - Isha adhan time and whether Isha has passed
+  // Tahajjud card times; the card itself decides when to show (an hour after Isha until Fajr)
   const tahajjudCardData = useMemo(() => {
     // Get a representative mosque (first favorite, or first in list)
     const representativeMosque = sortedMosques.find(m => favorites.has(m.id)) || sortedMosques[0];
     
     if (!representativeMosque) {
-      return { maghribAdhanTime: '', fajrAdhanTime: '', ishaAdhanTime: '', visible: false };
+      return { maghribAdhanTime: '', fajrAdhanTime: '', ishaAdhanTime: '', ishaIqamaTime: '' };
     }
     
     const now = new Date();
@@ -1927,19 +1927,11 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
       representativeMosque.scheduledTimeChanges
     );
     
-    const currentMinutes = getCurrentMinutes();
-    const ishaIqamaMinutes = timeToMinutes(calculatedTimes.isha.iqama);
-    const fajrAdhanMinutes = timeToMinutes(calculatedTimes.fajr.adhan);
-    
-    // Show after Isha iqama (evening) OR before Fajr adhan (pre-dawn)
-    // Hide during daytime (between Fajr and Isha)
-    const visible = currentMinutes >= ishaIqamaMinutes || currentMinutes < fajrAdhanMinutes;
-    
     return {
       maghribAdhanTime: calculatedTimes.maghrib.adhan,
       fajrAdhanTime: calculatedTimes.fajr.adhan,
       ishaAdhanTime: calculatedTimes.isha.adhan,
-      visible
+      ishaIqamaTime: calculatedTimes.isha.iqama,
     };
   }, [mosques, sortedMosques, favorites]);
 
