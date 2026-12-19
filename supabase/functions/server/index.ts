@@ -2,6 +2,7 @@ console.log('[BOOT] Edge function module loading… v73-reset-flow', Date.now())
 import { Hono } from 'https://esm.sh/hono@4.7.4';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import * as kv from './kv_store.tsx';
+import { bodyLimit, emailOverLimit, rateLimit, stripProtectedFields, tooLarge, tooManyRequests } from './security.ts';
 import {
   SYNC_TAG, SyncError, TIMEZONE, applyPlan, cleanIgnore, fetchSchedule, findSource, isValidSource, planSync, shortDate, sourceUrl, todayIn,
   type TimeSource,
@@ -12,6 +13,9 @@ console.log('[BOOT] Imports resolved, v73-reset-flow', Date.now());
 
 const PREFIX = '/server';
 const app = new Hono().basePath(PREFIX);
+
+// Registered before every route so it runs first.
+app.use('*', bodyLimit);
 
 // ── CORS headers (applied at Deno.serve level for bulletproof coverage) ───────
 
@@ -319,7 +323,14 @@ app.post('/mosques', requireAuth, requireSuperAdmin, async (c) => {
 app.put('/mosques/:id', requireAuth, requireMosqueAccess('id'), async (c) => {
   try {
     const id = c.req.param('id');
-    const updates = await c.req.json();
+    const body = await c.req.json();
+    if (tooLarge(body)) return c.json({ error: 'Request too large' }, 413);
+    // Masjid-scoped admins can't touch server-owned fields or sync settings.
+    const scope = await getAdminScope(c.get('user'));
+    const { clean: updates, dropped } = scope === null
+      ? { clean: body, dropped: [] as string[] }
+      : stripProtectedFields(body);
+    if (dropped.length) console.log(`[mosques] ${id}: ignored protected fields from scoped admin: ${dropped.join(', ')}`);
     const existingMosque = await kv.get(`mosque:${id}`);
     if (!existingMosque) return c.json({ error: 'Mosque not found' }, 404);
     delete updates.logoSvg;
@@ -938,7 +949,7 @@ app.post('/initialize', async (c) => {
 // ██  MASJID REQUESTS  (public submission, admin management)
 // ══════════════════════════════════════════════════════════════════════════════
 
-app.post('/masjid-requests', async (c) => {
+app.post('/masjid-requests', rateLimit('masjid-requests', 5, 3600), async (c) => {
   try {
     const body = await c.req.json();
     const { masjidName, address, city, state, website, submitterName, submitterEmail, notes } = body;
@@ -1007,7 +1018,7 @@ app.delete('/masjid-requests/:id', requireAuth, async (c) => {
 // ██  TIME CORRECTIONS  (public submission, admin management)
 // ══════════════════════════════════════════════════════════════════════════════
 
-app.post('/time-corrections', async (c) => {
+app.post('/time-corrections', rateLimit('time-corrections', 10, 3600), async (c) => {
   try {
     let body: any;
     try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid request body' }, 400); }
@@ -1079,7 +1090,7 @@ app.delete('/time-corrections/:id', requireAuth, async (c) => {
 // ██  BUG REPORTS  (public submission, admin management)
 // ══════════════════════════════════════════════════════════════════════════════
 
-app.post('/bug-reports', async (c) => {
+app.post('/bug-reports', rateLimit('bug-reports', 5, 3600), async (c) => {
   try {
     let body: any;
     try { body = await c.req.json(); } catch { return c.json({ error: 'Invalid request body' }, 400); }
@@ -1222,11 +1233,13 @@ app.post('/auth/signup', async (c) => {
   }
 });
 
-app.post('/auth/send-reset', async (c) => {
+app.post('/auth/send-reset', rateLimit('send-reset', 5, 3600), async (c) => {
   try {
     const body = await c.req.json();
     const { email } = body;
     if (!email) return c.json({ error: 'Email is required' }, 400);
+    // Sends an email: cap per address too, so one inbox can't be flooded.
+    if (await emailOverLimit('send-reset', email, 3, 3600)) return tooManyRequests(c, 3600);
 
     const SITE_URL = 'https://daimun.app';
 
@@ -1253,13 +1266,14 @@ app.post('/auth/send-reset', async (c) => {
   }
 });
 
-app.post('/auth/request-access', async (c) => {
+app.post('/auth/request-access', rateLimit('request-access', 3, 3600), async (c) => {
   try {
     const body = await c.req.json();
     const { name, email, mosqueIds, mosqueNames, message } = body;
     if (!name || !email || !mosqueIds || mosqueIds.length === 0) {
       return c.json({ error: 'Name, email, and at least one masjid are required' }, 400);
     }
+    if (await emailOverLimit('request-access', email, 3, 86400)) return tooManyRequests(c, 86400);
     const id = `${Date.now()}-${email.replace(/[^a-zA-Z0-9]/g, '_')}`;
     const request = { id, name, email, mosqueIds, mosqueNames: mosqueNames || [], message: message || '', status: 'pending', createdAt: new Date().toISOString() };
     await kv.set(`access-request:${id}`, request);
@@ -1601,7 +1615,7 @@ function daysAgoInTz(n: number, tz?: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-app.post('/analytics/track', async (c) => {
+app.post('/analytics/track', rateLimit('analytics', 300, 3600), async (c) => {
   try {
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
       || c.req.header('cf-connecting-ip')
@@ -1686,7 +1700,7 @@ app.get('/analytics/summary', requireAuth, async (c) => {
 // ══════════════════════════════════════════════════════════════════════════════
 
 // POST /early-access — public, stores email in KV
-app.post('/early-access', async (c) => {
+app.post('/early-access', rateLimit('early-access', 5, 3600), async (c) => {
   try {
     const body = await c.req.json().catch(() => ({}));
     const email = (body.email || '').trim().toLowerCase();
@@ -1743,7 +1757,7 @@ const DEEDS_UTILITIES = ['electricity', 'water', 'either'];
 
 // POST /deeds-interest — public, records someone willing to cover a utility bill.
 // Keyed on the phone digits so a repeat submission updates rather than piles up.
-app.post('/deeds-interest', async (c) => {
+app.post('/deeds-interest', rateLimit('deeds-interest', 5, 3600), async (c) => {
   try {
     const body = await c.req.json().catch(() => ({}));
     const name = (body.name || '').trim();
