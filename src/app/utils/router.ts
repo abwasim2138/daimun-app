@@ -111,6 +111,7 @@ function parsePathname(pathname: string, _params: URLSearchParams): Route {
     '/get-app':       'get-app',
     '/deeds':         'deeds',
     '/prayer-times':  'prayer-times',
+    '/jumuah':        'prayer-times', // the same page, opened on Jumuah
     '/blog':          'blog',
   };
 

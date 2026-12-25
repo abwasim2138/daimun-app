@@ -11,6 +11,8 @@ import {
   type Mosque,
 } from "../edge-lib/shared.ts";
 import { BLOG_POSTS, inlineParts, postBySlug, type BlogPost } from "../../src/app/content/blog.ts";
+import { jumuahMeta } from "../../src/app/content/jumuahMeta.ts";
+import { REGIONS, isRegionKey, regionOfMosque, type RegionKey } from "../../src/app/utils/regions.ts";
 
 // Static content pages get hand-written, keyword-aware meta.
 const STATIC_META: Record<string, { title: string; description: string }> = {
@@ -249,9 +251,35 @@ async function homeSeo(html: string): Promise<string> {
   const crawlBlock = `<div id="seo-content" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">
       <h1>Prayer &amp; Iqama Times for Tampa Bay &amp; Orlando Masjids</h1>
       <p>Daimun lists accurate daily prayer times and iqama times for masjids across Tampa Bay and Orlando, including Tampa, Brandon, Clearwater, Sarasota, Wesley Chapel, Orlando, Kissimmee, Sanford and more.</p>
+      <p><a href="/jumuah">Jumuah (Jummah) khutbah times</a> · <a href="/prayer-times">All iqama times today</a></p>
       <ul>${links}</ul>
     </div>`;
   return injectBody(html, crawlBlock);
+}
+
+/**
+ * /jumuah: khutbah times by masjid. City only and no Event markup; see
+ * jumuahMeta.ts for why.
+ */
+async function jumuahSeo(html: string, region: RegionKey | null): Promise<string> {
+  const shown = region ? REGIONS.filter((r) => r.key === region) : REGIONS;
+  const { title, description } = jumuahMeta(region ? shown[0].label : undefined);
+  html = applyMeta(html, { title, description, canonical: `${SITE_URL}/jumuah${region ? `?region=${region}` : ""}` });
+
+  const mosques = await fetchMosques();
+  const lists = shown.map((r) => {
+    const items = mosques
+      .filter((m) => regionOfMosque({ ...m, latitude: m.latitude ?? NaN, longitude: m.longitude ?? NaN }) === r.key)
+      .map((m) => ({ m, times: jumuahTimes(m.iqamaTimes), city: parseAddress(m.address).city }))
+      .filter((x) => x.times.length)
+      .map(({ m, times, city }) =>
+        `<li><a href="/?masjid=${encodeURIComponent(m.id)}">${escapeHtml(m.name)}</a>${city ? `, ${escapeHtml(city)}` : ""}: khutbah ${escapeHtml(times.join(", "))}</li>`)
+      .join("");
+    return `<h2>${r.label} Jummah times</h2><ul>${items}</ul><p><a href="/jumuah?region=${r.key}">Jumuah in ${r.label}</a></p>`;
+  });
+  return injectBody(html, `<div id="seo-content" aria-hidden="true" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">
+      <h1>Jumuah Khutbah Times — ${escapeHtml(shown.map((r) => r.label).join(" & "))}</h1>${lists.join("")}
+    </div>`);
 }
 
 /** Post text as plain HTML (links kept), for the crawlable mirror */
@@ -351,6 +379,9 @@ export default async function handler(request: Request, context: Context): Promi
       else html = setMetaContent(html, /<meta\s+name="robots"[^>]*>/, `<meta name="robots" content="noindex" />`);
     } else if (pathname === "/") {
       html = await homeSeo(html);
+    } else if (pathname === "/jumuah") {
+      const region = url.searchParams.get("region");
+      html = await jumuahSeo(html, isRegionKey(region) ? region : null);
     } else if (STATIC_META[pathname]) {
       const { title, description } = STATIC_META[pathname];
       html = applyMeta(html, { title, description, canonical: `${SITE_URL}${pathname}` });

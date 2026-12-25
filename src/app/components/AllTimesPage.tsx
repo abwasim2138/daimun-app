@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Download, Loader, LocateFixed, Printer, Share2 } from 'lucide-react';
+import { ArrowLeft, Download, Link2, Loader, LocateFixed, Printer, Share2 } from 'lucide-react';
 import { toast } from 'sonner@2.0.3';
-import { API_URL } from '../utils/api';
+import { API_URL, SITE_URL } from '../utils/api';
 import { publicAnonKey } from '../utils/supabase/info';
 import type { Mosque } from '../App';
 import {
-  PRAYER_COLUMNS, REGIONS, SHEET_NOTES, buildAllTimes, distancesFrom, isRegionKey, regionLabel, regionOf,
-  renderAllTimesImage, rowsFor, sheetTitle, sheetUrl,
-  type LatLng, type RegionKey, type SortKey,
+  REGIONS, VIEWS, buildAllTimes, columnsFor, distancesFrom, isRegionKey, isViewKey, listedIn, regionLabel, regionOf,
+  renderAllTimesImage, rowsFor, sheetDate, sheetNotes, sheetPath, sheetTitle, sheetUrl,
+  type LatLng, type RegionKey, type SortKey, type ViewKey,
 } from '../utils/allTimes';
+import { jumuahMeta } from '../content/jumuahMeta';
 import { cachedLocation, locationAlreadyAllowed, requestLocation } from '../utils/userLocation';
 
 interface AllTimesPageProps {
@@ -48,10 +49,18 @@ function regionFromUrl(): RegionKey | null {
   }
 }
 
+/** /jumuah, or ?show=fajr on /prayer-times. */
+function viewFromUrl(): ViewKey {
+  if (/^\/jumuah\/?$/i.test(window.location.pathname)) return 'jumuah';
+  const v = new URLSearchParams(window.location.search).get('show');
+  return isViewKey(v) ? v : 'all';
+}
+
 /**
  * /prayer-times — every masjid's iqama times for TODAY in one table, to print
  * or to save/share as a picture (for a phone's photos, WhatsApp, a fridge).
- * Split by region (Tampa Bay / Orlando), sortable by distance or A–Z.
+ * Split by region (Tampa Bay / Orlando), sortable by distance or A–Z, and
+ * narrowed to a single prayer if wanted. /jumuah opens on just Jumuah.
  */
 export function AllTimesPage({ onBack }: AllTimesPageProps) {
   const [mosques, setMosques] = useState<Mosque[] | null>(null);
@@ -69,9 +78,19 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
   const regionChosen = useRef(urlRegion !== null);
   const [sort, setSort] = useState<SortKey>(() => (loc ? 'distance' : 'name'));
   const sortChosen = useRef(false);
+  const [view, setView] = useState<ViewKey>(viewFromUrl);
+  const single = view !== 'all';
+  const columns = columnsFor(view);
+  const viewName = VIEWS.find((v) => v.key === view)!.label;
+  const heading = view === 'jumuah' ? 'Jumuah Times' : single ? `Today's ${viewName} Iqama` : "Today's Iqama Times";
 
   useEffect(() => {
-    document.title = "Today's Iqama Times — Tampa Bay & Orlando Masjids | Daimun";
+    document.title = view === 'jumuah'
+      ? jumuahMeta(regionLabel(region)).title
+      : `${heading} — Tampa Bay & Orlando Masjids | Daimun`;
+  }, [heading, view, region]);
+
+  useEffect(() => {
     // Share-sheet with a picture is a phone feature; only offer it where it works.
     try {
       const probe = new File([''], 'x.png', { type: 'image/png' });
@@ -159,25 +178,40 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
     if (isoDay(date) !== firstDay.current) { firstDay.current = isoDay(date); loadMosques(true); }
   }, [date, loadMosques]);
 
-  const model = useMemo(() => (mosques ? buildAllTimes(mosques, date) : null), [mosques, date]);
+  const model = useMemo(() => (mosques ? buildAllTimes(mosques, sheetDate(view, date)) : null), [mosques, date, view]);
+  const eyebrow = isoDay(sheetDate(view, date)) === isoDay(date) ? 'Today' : 'This Friday';
   const distances = useMemo(() => (model ? distancesFrom(model.rows, loc) : new Map<string, number>()), [model, loc]);
-  const rows = useMemo(() => (model ? rowsFor(model, region, sort, distances) : []), [model, region, sort, distances]);
+  const rows = useMemo(() => (model ? rowsFor(model, region, sort, distances, view) : []), [model, region, sort, distances, view]);
   const counts = useMemo(
-    () => Object.fromEntries(REGIONS.map((r) => [r.key, model ? model.rows.filter((x) => x.region === r.key).length : 0])) as Record<RegionKey, number>,
-    [model],
+    () => Object.fromEntries(REGIONS.map((r) => [r.key, model ? listedIn(model, r.key, view).length : 0])) as Record<RegionKey, number>,
+    [model, view],
   );
 
-  const filename = `daimun-iqama-times-${region}-${isoDay(date)}.png`;
+  const filename = `daimun-${single ? view : 'iqama'}-times-${region}-${isoDay(sheetDate(view, date))}.png`;
+
+  // Keep the address bar on what's showing, so copying it from the browser works too
+  const showInUrl = (r: RegionKey | null, v: ViewKey) =>
+    window.history.replaceState(window.history.state, '', sheetPath(r, v));
 
   const chooseRegion = (key: RegionKey) => {
     regionChosen.current = true;
     setRegion(key);
+    showInUrl(key, view);
+  };
+
+  const chooseView = (key: ViewKey) => {
+    setView(key);
+    showInUrl(regionChosen.current ? region : null, key);
+  };
+
+  // Always names the region, so whoever opens it sees the same list
+  const copyLink = async () => {
+    const link = `${SITE_URL}${sheetPath(region, view)}`;
     try {
-      const u = new URL(window.location.href);
-      u.searchParams.set('region', key);
-      window.history.replaceState(window.history.state, '', u.toString());
+      await navigator.clipboard.writeText(link);
+      toast.success('Link copied', { description: sheetTitle(region, view) });
     } catch {
-      /* the link just won't carry the region */
+      toast.error("Couldn't copy the link", { description: link });
     }
   };
 
@@ -201,8 +235,10 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
   const makeImage = async () => {
     if (!model) throw new Error('Times are still loading.');
     return renderAllTimesImage({
-      title: sheetTitle(region),
-      url: sheetUrl(region),
+      show: view,
+      eyebrow,
+      title: sheetTitle(region, view),
+      url: sheetUrl(region, view),
       dateLabel: model.dateLabel,
       hijriLabel: model.hijriLabel,
       rows,
@@ -232,7 +268,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
     setBusy('share');
     try {
       const file = new File([await makeImage()], filename, { type: 'image/png' });
-      await navigator.share({ files: [file], title: sheetTitle(region) });
+      await navigator.share({ files: [file], title: sheetTitle(region, view) });
     } catch (e: any) {
       if (e?.name !== 'AbortError') toast.error('Could not share the image');
     } finally {
@@ -268,8 +304,10 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
               <ArrowLeft className="w-5 h-5 text-gray-700 dark:text-white/80" />
             </button>
             <div className="flex-1 min-w-0">
-              <h1 className="text-gray-900 dark:text-white truncate">Today's Iqama Times</h1>
-              <p className="text-xs text-gray-500 dark:text-white/40 truncate">Every masjid, one list — current times</p>
+              <h1 className="text-gray-900 dark:text-white truncate">{heading}</h1>
+              <p className="text-xs text-gray-500 dark:text-white/40 truncate">
+                {view === 'jumuah' ? 'Every masjid, one list — khutbah times' : 'Every masjid, one list — current times'}
+              </p>
             </div>
             <span className="text-lg font-bold tracking-tight text-amber-500">Dāimūn</span>
           </div>
@@ -306,6 +344,13 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
 
       {/* Controls — screen only */}
       <div className="print:hidden max-w-4xl mx-auto px-4 pt-4 pb-3 space-y-3">
+        <div className="-mx-4 px-4 flex items-center gap-2 overflow-x-auto hide-scrollbar" role="group" aria-label="Show">
+          {VIEWS.map((v) => (
+            <button key={v.key} onClick={() => chooseView(v.key)} aria-pressed={view === v.key} className={`${chip(view === v.key)} shrink-0`}>
+              {v.label}
+            </button>
+          ))}
+        </div>
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Sort masjids">
             <span className="text-xs text-gray-500 dark:text-white/40 mr-0.5">Sort</span>
@@ -323,7 +368,7 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="grid grid-cols-2 w-full sm:flex sm:w-auto items-center gap-2 *:justify-center">
             <button
               onClick={saveImage}
               disabled={!model || busy !== null}
@@ -343,6 +388,13 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
               </button>
             )}
             <button
+              onClick={copyLink}
+              className={`${actionBtn} bg-white/80 dark:bg-white/[0.08] text-gray-800 dark:text-white border border-black/10 dark:border-white/[0.1]`}
+            >
+              <Link2 className="w-4 h-4" />
+              Copy link
+            </button>
+            <button
               onClick={() => window.print()}
               disabled={!model}
               className={`${actionBtn} bg-white/80 dark:bg-white/[0.08] text-gray-800 dark:text-white border border-black/10 dark:border-white/[0.1]`}
@@ -358,9 +410,11 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
             settings to sort by distance.
           </p>
         )}
-        <p className="text-xs text-gray-500 dark:text-white/40 sm:hidden">
-          Swipe the table sideways to see every column — or tap <strong className="font-medium">Save image</strong> to keep a copy.
-        </p>
+        {!single && (
+          <p className="text-xs text-gray-500 dark:text-white/40 sm:hidden">
+            Swipe the table sideways to see every column — or tap <strong className="font-medium">Save image</strong> to keep a copy.
+          </p>
+        )}
       </div>
 
       {/* The sheet — this is what prints */}
@@ -389,8 +443,8 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
               />
               <div className="relative flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300">Today</p>
-                  <h2 className="mt-1 text-xl sm:text-2xl print:text-xl font-bold tracking-tight">{sheetTitle(region)}</h2>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300">{eyebrow}</p>
+                  <h2 className="mt-1 text-xl sm:text-2xl print:text-xl font-bold tracking-tight">{sheetTitle(region, view)}</h2>
                   <p className="mt-1 text-sm text-gray-300">
                     {model.dateLabel} · {model.hijriLabel}
                   </p>
@@ -406,18 +460,20 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
                     <th className="sticky left-0 z-[1] bg-[#EAE2D2] dark:bg-[#2C2C30] print:bg-[#EAE2D2] px-3 sm:px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.1em] min-w-[132px] sm:min-w-[190px]">
                       Masjid
                     </th>
-                    {PRAYER_COLUMNS.map((c) => (
-                      <th key={c.key} className={`${GRID} px-1.5 sm:px-2 py-3 text-center text-[11px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap`}>
+                    {columns.map((c) => (
+                      <th
+                        key={c.label}
+                        className={`${single ? 'px-4 sm:px-6 text-right' : `${GRID} px-1.5 sm:px-2 text-center`} py-3 text-[11px] font-semibold uppercase tracking-[0.1em] whitespace-nowrap`}
+                      >
                         {c.label}
                       </th>
                     ))}
-                    <th className={`${GRID} px-1.5 sm:px-2 py-3 text-center text-[11px] font-semibold uppercase tracking-[0.1em]`}>Jumuah</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-gray-500 dark:text-white/40">
+                      <td colSpan={columns.length + 1} className="px-4 py-10 text-center text-gray-500 dark:text-white/40">
                         No masjids listed for {regionLabel(region)} yet.
                       </td>
                     </tr>
@@ -442,23 +498,26 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
                             </div>
                           )}
                         </th>
-                        {r.times.map((t, j) => (
-                          <td
-                            key={j}
-                            className={`${GRID} px-1.5 sm:px-2 py-3 text-center tabular-nums whitespace-nowrap text-[13px] sm:text-[15px] font-semibold ${
-                              t ? 'text-gray-900 dark:text-white' : 'text-gray-300 dark:text-white/20'
-                            }`}
-                          >
-                            {t ? <Time t={t} /> : '—'}
-                          </td>
-                        ))}
-                        <td className={`${GRID} px-1.5 sm:px-2 py-3 text-center tabular-nums whitespace-nowrap text-[13px] sm:text-[15px] font-semibold text-gray-900 dark:text-white`}>
-                          {r.jumuah.length ? (
-                            r.jumuah.map((t, k) => <div key={k}><Time t={t} /></div>)
-                          ) : (
-                            <span className="text-gray-300 dark:text-white/20">—</span>
-                          )}
-                        </td>
+                        {columns.map((c) => {
+                          const ts = c.times(r);
+                          return (
+                            <td
+                              key={c.label}
+                              className={`${
+                                single ? 'px-4 sm:px-6 text-[16px] sm:text-[17px]' : `${GRID} px-1.5 sm:px-2 text-center text-[13px] sm:text-[15px]`
+                              } py-3 tabular-nums whitespace-nowrap font-semibold text-gray-900 dark:text-white`}
+                            >
+                              {!ts.length ? (
+                                <span className="text-gray-300 dark:text-white/20">—</span>
+                              ) : (
+                                // One prayer: several khutbahs sit side by side. Full sheet: stacked, to keep the column narrow.
+                                <div className={single ? 'flex flex-wrap justify-end gap-x-4' : undefined}>
+                                  {ts.map((t, k) => <div key={k}><Time t={t} /></div>)}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })}
                       </tr>
                     );
                   })}
@@ -467,10 +526,16 @@ export function AllTimesPage({ onBack }: AllTimesPageProps) {
             </div>
 
             <div className="px-5 py-3 print:py-2 border-t border-[#E8DFCE] dark:border-white/[0.06] print:border-gray-200 text-xs text-gray-500 dark:text-white/40 print:text-gray-500">
-              {SHEET_NOTES.map((n) => <p key={n}>{n}</p>)}
-              <p className="mt-1 font-medium text-emerald-700 dark:text-emerald-400 print:text-emerald-700">{sheetUrl(region)}</p>
+              {sheetNotes(view).map((n) => <p key={n}>{n}</p>)}
+              <p className="mt-1 font-medium text-emerald-700 dark:text-emerald-400 print:text-emerald-700">{sheetUrl(region, view)}</p>
             </div>
           </div>
+        )}
+        {view === 'jumuah' && model && (
+          <p className="print:hidden mt-4 px-1 text-xs leading-relaxed text-gray-500 dark:text-white/40">
+            Jumuah (also spelled Jummah or Jumma) khutbah times for masjids across {regionLabel(region)}. Tap Nearest to
+            see the closest masjid first, or Copy link to send this list to someone.
+          </p>
         )}
       </div>
 

@@ -1,6 +1,7 @@
 import type { Mosque } from '../App';
 import { calculateIqamaTimes } from './iqamaCalculator';
 import { formatHijriDate } from './hijriConverter';
+import { distanceMiles, regionLabel, regionOfMosque, type RegionKey } from './regions';
 
 /**
  * Data behind the "all masjids" times sheet (/prayer-times): one row per
@@ -17,41 +18,48 @@ export const PRAYER_COLUMNS = [
   { key: 'isha', label: 'Isha' },
 ] as const;
 
-// ── Regions ──────────────────────────────────────────────────────────────
+// ── What to show ─────────────────────────────────────────────────────────
 
-export type RegionKey = 'tampa' | 'orlando';
+/** Every prayer, or just one of them. */
+export type ViewKey = 'all' | 'jumuah' | (typeof PRAYER_COLUMNS)[number]['key'];
 
-/** Each masjid belongs to whichever centre it is closest to. */
-export const REGIONS: { key: RegionKey; label: string; lat: number; lng: number }[] = [
-  { key: 'tampa', label: 'Tampa Bay', lat: 27.9506, lng: -82.4572 },
-  { key: 'orlando', label: 'Orlando', lat: 28.5384, lng: -81.3789 },
+/** Jumuah comes right after "All": it's the list people pass around. */
+export const VIEWS: { key: ViewKey; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'jumuah', label: 'Jumuah' },
+  ...PRAYER_COLUMNS,
 ];
 
-export const regionLabel = (key: RegionKey) => REGIONS.find((r) => r.key === key)!.label;
-export const isRegionKey = (v: unknown): v is RegionKey => REGIONS.some((r) => r.key === v);
+export const isViewKey = (v: unknown): v is ViewKey => VIEWS.some((x) => x.key === v);
+const viewLabel = (key: ViewKey) => VIEWS.find((v) => v.key === key)!.label;
 
-/** Great-circle distance in miles. */
-export function distanceMiles(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 3959;
-  const rad = (d: number) => (d * Math.PI) / 180;
-  const a =
-    Math.sin(rad(lat2 - lat1) / 2) ** 2 +
-    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+export interface SheetColumn {
+  label: string;
+  /** The times in this cell; empty when the masjid doesn't hold that prayer. */
+  times: (r: AllTimesRow) => string[];
 }
 
-export function regionOf(lat: number, lng: number): RegionKey {
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (!lat && !lng)) return 'tampa';
-  return REGIONS.reduce((best, r) =>
-    distanceMiles(lat, lng, r.lat, r.lng) < distanceMiles(lat, lng, best.lat, best.lng) ? r : best,
-  ).key;
+const JUMUAH_COLUMN: SheetColumn = { label: 'Jumuah', times: (r) => r.jumuah };
+
+export function columnsFor(view: ViewKey): SheetColumn[] {
+  if (view === 'jumuah') return [{ ...JUMUAH_COLUMN, label: 'Khutbah' }];
+  const prayers = PRAYER_COLUMNS.map((c, i) => ({
+    key: c.key,
+    label: c.label,
+    times: (r: AllTimesRow) => (r.times[i] ? [r.times[i]!] : []),
+  }));
+  return view === 'all' ? [...prayers, JUMUAH_COLUMN] : prayers.filter((c) => c.key === view);
 }
 
-/** A masjid's region: its own setting if it has one (Polk County sits almost
- * exactly between the two centres), else whichever centre is closer. */
-export function regionOfMosque(m: { latitude: number; longitude: number; region?: unknown }): RegionKey {
-  return isRegionKey(m.region) ? m.region : regionOf(m.latitude, m.longitude);
+/** The day a sheet is for: today, or for Jumuah the coming Friday (today, if it is Friday). */
+export function sheetDate(view: ViewKey, today: Date): Date {
+  if (view !== 'jumuah') return today;
+  const d = new Date(today);
+  d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7));
+  return d;
 }
+
+export * from './regions';
 
 // ── City from an address ─────────────────────────────────────────────────
 
@@ -182,25 +190,53 @@ export function distancesFrom(rows: AllTimesRow[], from: LatLng | null): Map<str
   return out;
 }
 
+/** The masjids a sheet lists: with a single prayer on show, only those that hold it. */
+export function listedIn(model: AllTimesModel, region: RegionKey, view: ViewKey): AllTimesRow[] {
+  const cols = columnsFor(view);
+  return model.rows.filter((r) => r.region === region && (view === 'all' || cols[0].times(r).length > 0));
+}
+
 /** One region's rows in the chosen order. Nearest falls back to A–Z for ties and when there is no location. */
-export function rowsFor(model: AllTimesModel, region: RegionKey, sort: SortKey, distances: Map<string, number>): AllTimesRow[] {
-  const rows = model.rows.filter((r) => r.region === region);
+export function rowsFor(
+  model: AllTimesModel, region: RegionKey, sort: SortKey, distances: Map<string, number>, view: ViewKey,
+): AllTimesRow[] {
+  const rows = listedIn(model, region, view);
   if (sort === 'distance' && distances.size) {
     return [...rows].sort((a, b) => (distances.get(a.id)! - distances.get(b.id)!) || byName(a, b));
   }
   return [...rows].sort(byName);
 }
 
-export const sheetTitle = (region: RegionKey) => `${regionLabel(region)} Iqama Times`;
-export const sheetUrl = (region: RegionKey) => (region === 'tampa' ? 'daimun.app/prayer-times' : `daimun.app/prayer-times?region=${region}`);
+export const sheetTitle = (region: RegionKey, view: ViewKey) =>
+  view === 'all' ? `${regionLabel(region)} Iqama Times`
+  : view === 'jumuah' ? `${regionLabel(region)} Jumuah Times`
+  : `${regionLabel(region)} ${viewLabel(view)} Iqama`;
+
+/** Path and query for a sheet. Jumuah has its own short address, /jumuah. */
+export function sheetPath(region: RegionKey | null, view: ViewKey): string {
+  const q = new URLSearchParams();
+  if (view !== 'all' && view !== 'jumuah') q.set('show', view);
+  if (region) q.set('region', region);
+  const query = q.toString();
+  return (view === 'jumuah' ? '/jumuah' : '/prayer-times') + (query ? `?${query}` : '');
+}
+
+/** The address printed on the sheet, kept short: Tampa Bay is what the page opens on anyway. */
+export const sheetUrl = (region: RegionKey, view: ViewKey) =>
+  `daimun.app${sheetPath(region === 'tampa' ? null : region, view)}`;
+
 /** Footer notes, one per line. Jumuah is a khutbah start time, unlike the five daily iqama times. */
-export const SHEET_NOTES = [
-  "Today's iqama (congregation) times. They can change — please confirm with your masjid.",
-  'Jumuah times are when the khutbah (sermon) starts.',
-];
+export function sheetNotes(view: ViewKey): string[] {
+  const iqama = "Today's iqama (congregation) times. They can change — please confirm with your masjid.";
+  if (view === 'jumuah') return ['Times are when the khutbah (sermon) starts. They can change — please confirm with your masjid.'];
+  return view === 'all' ? [iqama, 'Jumuah times are when the khutbah (sermon) starts.'] : [iqama];
+}
 
 /** What gets drawn to a picture: one region, in the order the person is looking at. */
 export interface AllTimesImageView {
+  show: ViewKey;
+  /** Small line above the title: "Today" or "This Friday" */
+  eyebrow: string;
   title: string;
   url: string;
   dateLabel: string;
@@ -219,15 +255,33 @@ const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, 
  */
 export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
   const SCALE = 2; // retina-sharp when zoomed on a phone
-  const W = 980, PAD = 32;
-  const NAME_W = 286, TIME_W = 96, JUMUAH_W = 130; // 286 + 5·96 + 130 = 896 = W − 2·PAD
-  const HEAD_H = 118, COLHEAD_H = 46, ROW_MIN = 64, LINE_H = 22, FOOT_H = 108;
+  const PAD = 32;
+  const columns = columnsFor(view.show);
+  // One prayer: a narrower picture (so it's bigger on a phone) with the times in a line at the right edge
+  const single = columns.length === 1;
+  const W = single ? 720 : 980;
+  const TIME_W = 96, JUMUAH_W = 130; // full sheet: 286 + 5·96 + 130 = 916 = W − 2·PAD
+  const notes = sheetNotes(view.show);
+  const HEAD_H = 118, COLHEAD_H = 46, ROW_MIN = 64, LINE_H = 22, FOOT_H = 64 + notes.length * 22;
+  const CLOCK_PX = single ? 22 : 18, AMPM_PX = single ? 13 : 11, TIME_GAP = 20;
 
   const NAME_FONT = `600 18px ${FONT}`;
   const NAME_LINE = 22, CITY_H = 20;
 
   const measure = document.createElement('canvas').getContext('2d');
   if (!measure) return Promise.reject(new Error('Image drawing is not available in this browser.'));
+  const timeWidth = (t: string) => {
+    const i = t.lastIndexOf(' ');
+    measure.font = `600 ${CLOCK_PX}px ${FONT}`;
+    const cw = measure.measureText(i < 0 ? t : t.slice(0, i)).width;
+    if (i < 0) return cw;
+    measure.font = `500 ${AMPM_PX}px ${FONT}`;
+    return cw + 3 + measure.measureText(t.slice(i + 1)).width;
+  };
+  const lineWidth = (ts: string[]) => ts.reduce((w, t) => w + timeWidth(t), 0) + Math.max(0, ts.length - 1) * TIME_GAP;
+  const NAME_W = single
+    ? W - 2 * PAD - Math.max(110, ...view.rows.map((r) => lineWidth(columns[0].times(r)))) - 8
+    : 286;
   measure.font = NAME_FONT;
   /** Break a name at word boundaries into at most two lines; only a very long second line gets an ellipsis. */
   const wrapName = (name: string): string[] => {
@@ -249,7 +303,8 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
 
   const rowH = (r: AllTimesRow) => {
     const nameBlock = layout.get(r.id)!.length * NAME_LINE + (r.city ? CITY_H : 0);
-    return Math.max(ROW_MIN, nameBlock + 26, Math.max(r.jumuah.length, 1) * LINE_H + 30);
+    const stacked = single ? 1 : Math.max(r.jumuah.length, 1);
+    return Math.max(ROW_MIN, nameBlock + 26, stacked * LINE_H + 30);
   };
   const H = HEAD_H + COLHEAD_H + view.rows.reduce((h, r) => h + rowH(r), 0) + FOOT_H;
 
@@ -271,18 +326,15 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
   const BAND = '#F6F1E7', HEADER_ROW = '#EAE2D2', RULE = '#E8DFCE';
 
   // Time with a small, muted AM/PM so the numbers are what the eye lands on
-  const timeAt = (t: string, cx: number, cy: number) => {
+  const timeFrom = (t: string, left: number, cy: number) => {
     const i = t.lastIndexOf(' ');
-    if (i < 0) return text(t, cx, cy, `600 17px ${FONT}`, '#111827', 'center');
-    const clock = t.slice(0, i), ampm = t.slice(i + 1);
-    ctx.font = `600 18px ${FONT}`;
+    const clock = i < 0 ? t : t.slice(0, i);
+    text(clock, left, cy, `600 ${CLOCK_PX}px ${FONT}`, '#111827', 'left');
+    if (i < 0) return;
     const cw = ctx.measureText(clock).width;
-    ctx.font = `500 11px ${FONT}`;
-    const aw = ctx.measureText(ampm).width;
-    const left = cx - (cw + 3 + aw) / 2;
-    text(clock, left, cy, `600 18px ${FONT}`, '#111827', 'left');
-    text(ampm, left + cw + 3, cy + 1, `500 11px ${FONT}`, '#9CA3AF', 'left');
+    text(t.slice(i + 1), left + cw + 3, cy + 1, `500 ${AMPM_PX}px ${FONT}`, '#9CA3AF', 'left');
   };
+  const timeAt = (t: string, cx: number, cy: number) => timeFrom(t, cx - timeWidth(t) / 2, cy);
 
   // Page + header band: deep gradient with a faint eight-pointed star pattern
   ctx.fillStyle = '#FFFFFF';
@@ -316,7 +368,7 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
     }
   }
   ctx.restore();
-  text('TODAY', PAD, 30, `700 12px ${FONT}`, '#FCD34D');
+  text(view.eyebrow.toUpperCase(), PAD, 30, `700 12px ${FONT}`, '#FCD34D');
   text(view.title, PAD, 58, `700 32px ${FONT}`, '#FFFFFF');
   text(`${view.dateLabel}  ·  ${view.hijriLabel}`, PAD, 94, `400 16px ${FONT}`, '#D1D5DB');
   text('Dāimūn', W - PAD, 34, `700 22px ${FONT}`, '#FBBF24', 'right');
@@ -325,12 +377,11 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
   let y = HEAD_H;
   ctx.fillStyle = HEADER_ROW;
   ctx.fillRect(0, y, W, COLHEAD_H);
-  const colX = (i: number) => PAD + NAME_W + i * TIME_W + TIME_W / 2; // centre of prayer column i
-  const jumuahX = PAD + NAME_W + 5 * TIME_W + JUMUAH_W / 2;
-  const divX = (i: number) => PAD + NAME_W + i * TIME_W; // left edge of prayer column i (6 = Jumuah)
+  const divX = (i: number) => PAD + NAME_W + i * TIME_W; // left edge of column i (the sixth is Jumuah)
+  const colX = (i: number) => divX(i) + (i === 5 ? JUMUAH_W : TIME_W) / 2; // its centre
   text('MASJID', PAD, y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151');
-  PRAYER_COLUMNS.forEach((c, i) => text(c.label.toUpperCase(), colX(i), y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151', 'center'));
-  text('JUMUAH', jumuahX, y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151', 'center');
+  columns.forEach((c, i) =>
+    text(c.label.toUpperCase(), single ? W - PAD : colX(i), y + COLHEAD_H / 2, `700 13px ${FONT}`, '#374151', single ? 'right' : 'center'));
   y += COLHEAD_H;
   const bodyTop = y;
 
@@ -350,23 +401,31 @@ export function renderAllTimesImage(view: AllTimesImageView): Promise<Blob> {
     const top = mid - block / 2;
     lines.forEach((ln, i) => text(ln, PAD, top + NAME_LINE / 2 + i * NAME_LINE, NAME_FONT, '#111827'));
     if (r.city) text(r.city, PAD, top + lines.length * NAME_LINE + CITY_H / 2, `400 14px ${FONT}`, '#6B7280');
-    r.times.forEach((t, i) => (t ? timeAt(t, colX(i), mid) : text('—', colX(i), mid, `500 17px ${FONT}`, '#9CA3AF', 'center')));
-    if (r.jumuah.length === 0) {
-      text('—', jumuahX, mid, `500 17px ${FONT}`, '#9CA3AF', 'center');
-    } else {
-      const jt = mid - ((r.jumuah.length - 1) * LINE_H) / 2;
-      r.jumuah.forEach((t, i) => timeAt(t, jumuahX, jt + i * LINE_H));
-    }
+    columns.forEach((c, i) => {
+      const ts = c.times(r);
+      if (single) {
+        let x = W - PAD - lineWidth(ts);
+        for (const t of ts) {
+          timeFrom(t, x, mid);
+          x += timeWidth(t) + TIME_GAP;
+        }
+      } else if (!ts.length) {
+        text('—', colX(i), mid, `500 17px ${FONT}`, '#9CA3AF', 'center');
+      } else {
+        const first = mid - ((ts.length - 1) * LINE_H) / 2;
+        ts.forEach((t, k) => timeAt(t, colX(i), first + k * LINE_H));
+      }
+    });
     y += h;
   });
 
   // Fine column lines down the body, so it reads like a sheet
   ctx.fillStyle = RULE;
-  for (let c = 0; c <= 5; c++) ctx.fillRect(divX(c), bodyTop, 1, y - bodyTop);
+  if (!single) columns.forEach((_, c) => ctx.fillRect(divX(c), bodyTop, 1, y - bodyTop));
 
   // Footer
-  SHEET_NOTES.forEach((n, i) => text(n, PAD, y + 30 + i * 22, `400 14px ${FONT}`, '#6B7280'));
-  text(view.url, PAD, y + 30 + SHEET_NOTES.length * 22 + 6, `600 15px ${FONT}`, '#059669');
+  notes.forEach((n, i) => text(n, PAD, y + 30 + i * 22, `400 14px ${FONT}`, '#6B7280'));
+  text(view.url, PAD, y + 30 + notes.length * 22 + 6, `600 15px ${FONT}`, '#059669');
 
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create the image.'))), 'image/png'),

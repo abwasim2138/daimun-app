@@ -6,6 +6,9 @@ import { BLOG_POSTS } from "../../src/app/content/blog.ts";
 const STATIC_PATHS: Array<{ path: string; priority: string; changefreq: string }> = [
   { path: "/", priority: "1.0", changefreq: "daily" },
   { path: "/prayer-times", priority: "0.8", changefreq: "daily" },
+  { path: "/jumuah", priority: "0.8", changefreq: "weekly" },
+  { path: "/jumuah?region=tampa", priority: "0.8", changefreq: "weekly" },
+  { path: "/jumuah?region=orlando", priority: "0.8", changefreq: "weekly" },
   { path: "/deeds", priority: "0.7", changefreq: "monthly" },
   { path: "/qibla", priority: "0.6", changefreq: "monthly" },
   { path: "/etiquette", priority: "0.5", changefreq: "monthly" },
