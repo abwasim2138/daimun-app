@@ -38,6 +38,23 @@ const surface = (look: Look): CSSProperties => ({ backgroundColor: look.bg, ...p
 const bigTime = (look: Look): CSSProperties =>
   look.dotNumbers ? { fontFamily: DOTO, fontWeight: 900, letterSpacing: '-0.02em' } : { fontWeight: 700, letterSpacing: '-0.02em' };
 
+/** A big time. Doto draws a colon as two little crosses ("6‡53"), so in the
+ *  dot-matrix theme the colon is two plain squares, as in the app. */
+function Time({ look, text }: { look: Look; text: string }) {
+  if (!look.dotNumbers) return <>{text}</>;
+  const [h, rest] = text.split(':');
+  const square = (top: string): CSSProperties => ({ position: 'absolute', left: '0.205em', bottom: top, width: '0.09em', height: '0.09em', background: 'currentColor' });
+  return (
+    <>
+      {h}
+      <span style={{ position: 'relative', display: 'inline-block', width: '0.6em', height: 0 }}>
+        <span style={square('0.405em')} /><span style={square('0.205em')} />
+      </span>
+      {rest}
+    </>
+  );
+}
+
 function Wordmark({ look, size }: { look: Look; size: number }) {
   return (
     <span
@@ -108,7 +125,7 @@ function AppScreen({ look, window }: { look: Look; window: SkyWindow }) {
           <div>
             <div className="text-[9px] font-semibold tracking-[.12em]" style={{ color: look.muted }}>NEXT UP</div>
             <div className="text-[13px] font-semibold mt-2">{n.name}</div>
-            <div className="text-[27px] leading-none mt-1.5 whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}>{n.time}</div>
+            <div className="text-[27px] leading-none mt-1.5 whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={n.time} /></div>
           </div>
           <Ring look={look} size={62} done={n.done} color={look.accent}><span className="text-[10px] font-semibold">{n.left}</span></Ring>
         </div>
@@ -150,7 +167,7 @@ function HomeScreen({ look, theme, window }: { look: Look; theme: AppTheme; wind
           <div className="flex items-center gap-1 mt-1.5 text-[12px] font-semibold">
             <n.Icon className="w-3 h-3" style={{ color: look.accent }} />{n.name}
           </div>
-          <div className="text-[19px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}>{n.time}</div>
+          <div className="text-[19px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={n.time} /></div>
           <div className="mt-auto space-y-1">
             {after.map(([name, time]) => (
               <div key={name} className="flex justify-between text-[8.5px]" style={{ color: look.fg2 }}><span>{name}</span><span className="tabular-nums">{time}</span></div>
@@ -168,7 +185,7 @@ function HomeScreen({ look, theme, window }: { look: Look; theme: AppTheme; wind
       <div className="mt-4 rounded-[20px] px-4 py-3.5 flex items-center justify-between" style={card}>
         <div>
           <div className="text-[9px] font-semibold tracking-[.1em]" style={{ color: look.muted }}>{n.name.toUpperCase()}</div>
-          <div className="text-[25px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}>{n.time}</div>
+          <div className="text-[25px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={n.time} /></div>
           <div className="text-[9.5px] mt-0.5" style={{ color: look.fg2 }}>Your masjid</div>
         </div>
         <Ring look={look} size={56} done={n.done} color={look.accent}><span className="text-[10px] font-semibold">{n.left}</span></Ring>
@@ -189,7 +206,7 @@ function Mini({ look, window }: { look: Look; window: SkyWindow }) {
       <div className="mt-2 rounded-lg px-2.5 py-2 flex items-center justify-between gap-1" style={{ background: look.hero, border: `1px solid ${look.accent}33` }}>
         <div>
           <div className="text-[10px] font-semibold" style={{ color: look.fg2 }}>{n.name}</div>
-          <div className="text-[18px] leading-tight" style={{ ...bigTime(look), color: look.accent }}>{n.time.split(' ')[0]}</div>
+          <div className="text-[18px] leading-tight" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={n.time.split(' ')[0]} /></div>
         </div>
         <Ring look={look} size={26} done={0.66} color={look.accent}>{null}</Ring>
       </div>
@@ -385,7 +402,7 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
               <div className="w-[92px] h-[164px] flex-shrink-0 rounded-xl p-2.5 flex flex-col" style={{ ...surface(look), boxShadow: `inset 0 0 0 1px ${look.border}` }} aria-hidden="true">
                 <Wordmark look={look} size={10} />
                 <div className="mt-3 text-[8px] font-semibold">{NEXT[sky].name}</div>
-                <div className="text-[15px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}>{NEXT[sky].time}</div>
+                <div className="text-[15px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={NEXT[sky].time} /></div>
                 <div className="mt-auto rounded-md px-1.5 py-1" style={{ background: look.surface, border: `1px solid ${look.border}` }}>
                   {DAY.map(([name, time]) => (
                     <div key={name} className="flex justify-between text-[5.5px] py-[2px]" style={{ color: look.fg2 }}><span>{name}</span><span>{time}</span></div>
