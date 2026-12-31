@@ -107,6 +107,7 @@ function parsePathname(pathname: string, _params: URLSearchParams): Route {
     '/eid-guide':     'eid-guide',
     '/eid-times':     'eid-times',
     '/mission':       'mission',
+    '/apps':          'apps',
     '/android':       'android',
     '/get-app':       'get-app',
     '/deeds':         'deeds',

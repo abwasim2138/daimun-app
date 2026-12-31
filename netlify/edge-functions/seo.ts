@@ -70,6 +70,11 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
     title: "What's New — Daimun",
     description: "The latest features and updates to Daimun.",
   },
+  "/apps": {
+    title: "Muslim Apps: Masjid Times, Quran, Dua & Halal Food | Daimun",
+    description:
+      "Free apps for Muslims in one list: masjid and iqama times, Quran, duas, halal food and giving, with App Store and Google Play links.",
+  },
   "/mission": {
     title: "Our Mission — Daimun",
     description:

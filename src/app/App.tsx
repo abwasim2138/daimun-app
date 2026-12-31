@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, startTransition, Suspense } from 'react';
-import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Rows3, Disc3 } from 'lucide-react';
+import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Rows3, Disc3, LayoutGrid } from 'lucide-react';
 import { projectId, publicAnonKey } from './utils/supabase/info';
 import { API_URL, SITE_URL } from './utils/api';
 import { navigate, parseRoute } from './utils/router';
@@ -63,6 +63,7 @@ const EidGuidePage = React.lazy(() => import('./components/EidGuidePage').then(m
 const AllTimesPage = React.lazy(() => import('./components/AllTimesPage').then(m => ({ default: m.AllTimesPage })));
 const BlogPage = React.lazy(() => import('./components/BlogPage').then(m => ({ default: m.BlogPage })));
 const EidTimesPage = React.lazy(() => import('./components/EidTimesPage').then(m => ({ default: m.EidTimesPage })));
+const MuslimAppsPage = React.lazy(() => import('./components/MuslimAppsPage').then(m => ({ default: m.MuslimAppsPage })));
 const MissionPage = React.lazy(() => import('./components/MissionPage').then(m => ({ default: m.MissionPage })));
 const AndroidEarlyAccessPage = React.lazy(() => import('./components/AndroidEarlyAccessPage').then(m => ({ default: m.AndroidEarlyAccessPage })));
 const DesktopHero = React.lazy(() => import('./components/DesktopHero').then(m => ({ default: m.DesktopHero })));
@@ -401,6 +402,8 @@ export default function App() {
           <BlogPage slug={'id' in route ? route.id : undefined} onBack={() => navigate('/')} />
         ) : route.type === 'eid-times' ? (
           <EidTimesPage onBack={() => navigate('/')} />
+        ) : route.type === 'apps' ? (
+          <MuslimAppsPage onBack={() => navigate('/')} />
         ) : route.type === 'mission' ? (
           <MissionPage onBack={() => navigate('/')} />
         ) : route.type === 'android' ? (
@@ -2604,6 +2607,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 { group: 'Community', links: [
                   { label: 'Volunteer', href: '/volunteers', icon: Heart },
                   { label: 'Give', href: '/charity', icon: HandHeart },
+                  { label: 'Muslim apps', href: '/apps', icon: LayoutGrid },
                 ] },
                 { group: 'Phone tips', links: [
                   { label: 'Auto-Silence', href: '/dnd-tips', icon: BellOff },

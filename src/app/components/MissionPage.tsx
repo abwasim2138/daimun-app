@@ -21,6 +21,9 @@ interface Stats {
   cities: number;
 }
 
+/** Platforms we can't read any more: their masajid are updated by hand, even where sync is still switched on. */
+const NOT_FOLLOWED = ['mawaqit', 'masjidbox'];
+
 /** Live numbers for the hero, from the same public list the app uses. */
 function useStats(): Stats | null {
   const [stats, setStats] = useState<Stats | null>(null);
@@ -33,7 +36,7 @@ function useStats(): Stats | null {
         const shown = (d.mosques as any[]).filter((m) => !m.temporarilyHidden);
         setStats({
           masjids: shown.length,
-          synced: shown.filter((m) => m.timeSync?.enabled).length,
+          synced: shown.filter((m) => m.timeSync?.enabled && !NOT_FOLLOWED.includes(m.timeSync.source?.provider)).length,
           cities: new Set(shown.map((m) => cityOf(m.address)).filter(Boolean)).size,
         });
       })
@@ -49,7 +52,7 @@ const PILLARS = [
     tint: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400',
     title: 'Reliable, wherever it comes from',
     body:
-      "Masajid publish their times in many places — MasjidBox, Masjidal, Mawaqit, themasjidapp, Mohid, their own websites. Nobody has to switch. When we can follow a masjid's schedule automatically, we do, alongside its own admins, and we hold back times that look stale before they reach you.",
+      "Masajid publish their times in many places: Masjidal, themasjidapp, Mohid, their own websites. Nobody has to switch. Where a masjid's platform lets us follow its schedule, its times update here automatically, and we hold back any that look stale. We update the rest by hand, with help from masjid admins and people who tell us when a time is wrong.",
   },
   {
     icon: CalendarDays,
