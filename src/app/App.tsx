@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, startTransition, Suspense } from 'react';
-import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Rows3, Disc3, LayoutGrid } from 'lucide-react';
+import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Rows3, Disc3, LayoutGrid, Palette } from 'lucide-react';
 import { projectId, publicAnonKey } from './utils/supabase/info';
 import { API_URL, SITE_URL } from './utils/api';
 import { navigate, parseRoute } from './utils/router';
@@ -64,6 +64,7 @@ const AllTimesPage = React.lazy(() => import('./components/AllTimesPage').then(m
 const BlogPage = React.lazy(() => import('./components/BlogPage').then(m => ({ default: m.BlogPage })));
 const EidTimesPage = React.lazy(() => import('./components/EidTimesPage').then(m => ({ default: m.EidTimesPage })));
 const MuslimAppsPage = React.lazy(() => import('./components/MuslimAppsPage').then(m => ({ default: m.MuslimAppsPage })));
+const ThemesPage = React.lazy(() => import('./components/ThemesPage').then(m => ({ default: m.ThemesPage })));
 const MissionPage = React.lazy(() => import('./components/MissionPage').then(m => ({ default: m.MissionPage })));
 const AndroidEarlyAccessPage = React.lazy(() => import('./components/AndroidEarlyAccessPage').then(m => ({ default: m.AndroidEarlyAccessPage })));
 const DesktopHero = React.lazy(() => import('./components/DesktopHero').then(m => ({ default: m.DesktopHero })));
@@ -145,10 +146,13 @@ function wantsFullListAtStartup(): boolean {
 }
 
 const _startupCoords = wantsFullListAtStartup() ? null : startupCoords();
-const _mosquesPreflight = fetch(`${API_URL}/mosques${nearbyQuery(_startupCoords)}`, { headers: _preflightHeaders })
+// The themes page shows no masjids or janazas, so don't download them there. Leaving
+// it for the main page falls back to the normal fetches.
+const _skipPreflight = /^\/themes\/?$/.test(window.location.pathname);
+const _mosquesPreflight = _skipPreflight ? Promise.resolve(null) : fetch(`${API_URL}/mosques${nearbyQuery(_startupCoords)}`, { headers: _preflightHeaders })
   .then(r => r.ok ? r.json() : null)
   .catch(() => null);
-const _janazasPreflight = fetch(`${API_URL}/janazas`, { headers: _preflightHeaders })
+const _janazasPreflight = _skipPreflight ? Promise.resolve(null) : fetch(`${API_URL}/janazas`, { headers: _preflightHeaders })
   .then(r => r.ok ? r.json() : null)
   .catch(() => null);
 let _preflightConsumed = false;
@@ -406,6 +410,8 @@ export default function App() {
           <MuslimAppsPage onBack={() => navigate('/')} />
         ) : route.type === 'mission' ? (
           <MissionPage onBack={() => navigate('/')} />
+        ) : route.type === 'themes' ? (
+          <ThemesPage onBack={() => navigate('/')} />
         ) : route.type === 'android' ? (
           <AndroidEarlyAccessPage onBack={() => navigate('/')} iconSrc={appIcon} />
         ) : route.type === 'get-app' ? (
@@ -2615,6 +2621,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 ] },
                 { group: 'Daimun', links: [
                   { label: 'What\u2019s New', href: '/whats-new', icon: Newspaper },
+                  { label: 'iPhone themes', href: '/themes', icon: Palette },
                   { label: 'Our mission', href: '/mission', icon: Compass },
                   { label: 'Request a masjid', icon: Plus, onClick: () => setShowRequestMasjidModal(true) },
                   { label: 'Report a bug', icon: TriangleAlert, onClick: () => setShowBugReportModal(true) },

@@ -75,6 +75,11 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
     description:
       "Free apps for Muslims in one list: masjid and iqama times, Quran, duas, halal food and giving, with App Store and Google Play links.",
   },
+  "/themes": {
+    title: "Adhan App Themes, Widgets & Icons for iPhone | Daimun",
+    description:
+      "Adhan times wherever you live, customized your way. Free themes for the Daimun iPhone app, each with matching widgets and an app icon. Try them here.",
+  },
   "/mission": {
     title: "Our Mission — Daimun",
     description:
