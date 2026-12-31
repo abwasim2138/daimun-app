@@ -5,9 +5,8 @@ import { Mosque } from '../App';
 import { API_URL, publicAnonKey, SITE_URL } from '../utils/api';
 import { calculateIqamaTimes, getNextPrayer } from '../utils/iqamaCalculator';
 import { calculatePrayerTimes, formatPrayerTime } from '../utils/prayerTimes';
-import { parseLocalDate } from '../utils/dateUtils';
-import { formatNthDay } from '../utils/nthDayUtils';
 import { sortEventsByProximity } from '../utils/eventSorter';
+import { eventSchedule } from '../utils/recurrence';
 import { GetAppPanel } from './GetAppPanel';
 import type { VolunteerOpportunity } from './VolunteersPage';
 
@@ -34,11 +33,6 @@ const linkifyText = (text: string) => {
     }
     return part;
   });
-};
-
-const getDayName = (day: number) => {
-  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  return days[day];
 };
 
 export function MasjidLandingPage({ mosqueId, onBack }: MasjidLandingPageProps) {
@@ -608,17 +602,12 @@ export function MasjidLandingPage({ mosqueId, onBack }: MasjidLandingPageProps) 
                     {event.recurring?.enabled ? (
                       <div className="flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />
-                        {event.recurring.frequency === 'daily' && `Every day at ${event.time}`}
-                        {event.recurring.frequency === 'weekly' && event.recurring.dayOfWeek !== undefined && `Every ${getDayName(event.recurring.dayOfWeek)} at ${event.time}`}
-                        {event.recurring.frequency === 'monthly' && event.recurring.dayOfMonth !== undefined && `Monthly on day ${event.recurring.dayOfMonth} at ${event.time}`}
-                        {event.recurring.frequency === 'nth-day' && event.recurring.nthWeek && event.recurring.nthDayOfWeek !== undefined && `Every ${formatNthDay(event.recurring.nthDayOfWeek, event.recurring.nthWeek)} at ${event.time}`}
+                        {eventSchedule(event, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
                       </div>
                     ) : (
                       <div className="flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />
-                        {parseLocalDate(event.date).toLocaleDateString('en-US', {
-                          weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
-                        })} at {event.time}
+                        {eventSchedule(event, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
                       </div>
                     )}
                   </div>

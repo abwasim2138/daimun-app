@@ -4,6 +4,7 @@ import { Mosque, IqamaTime } from '../App';
 import { API_URL } from '../utils/api';
 import { publicAnonKey } from '../utils/supabase/info';
 import { calculateIqamaTimes } from '../utils/iqamaCalculator';
+import { weeklyDays } from '../utils/recurrence';
 import type { VolunteerOpportunity } from './VolunteersPage';
 import type { CharityLink } from './CharityPage';
 
@@ -1090,7 +1091,7 @@ export function AdminHelpChat({ mosques, accessToken, onRefresh }: AdminHelpChat
     } else {
       for (const ev of mosque.events) {
         const rec = ev.recurring?.enabled
-          ? ` _(${ev.recurring.frequency}${ev.recurring.dayOfWeek !== undefined ? ', ' + ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][ev.recurring.dayOfWeek] : ''})_`
+          ? ` _(${ev.recurring.frequency}${ev.recurring.frequency === 'weekly' ? ', ' + weeklyDays(ev.recurring).map((d) => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]).join(', ') : ''})_`
           : '';
         lines.push(`• **${ev.title}** — ${ev.date} at ${ev.time}${rec}`);
         if (ev.description) lines.push(`  _${ev.description}_`);

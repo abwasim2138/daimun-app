@@ -200,6 +200,7 @@ export interface Event {
     enabled: boolean;
     frequency: 'daily' | 'weekly' | 'monthly' | 'nth-day';
     dayOfWeek?: number; // 0 = Sunday, 1 = Monday, etc.
+    daysOfWeek?: number[]; // Weekly on several days; wins over dayOfWeek, which keeps the first day
     dayOfMonth?: number; // 1-31
     nthWeek?: 'first' | 'second' | 'third' | 'fourth' | 'last'; // For nth-day frequency
     nthDayOfWeek?: number; // 0-6 for nth-day frequency

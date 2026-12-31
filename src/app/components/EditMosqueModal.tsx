@@ -4,8 +4,8 @@ import { X, ChevronDown, MapPin, Pencil, Trash2, Plus, Bell, Calendar, Clock, Ed
 import { Mosque, IqamaTime, JumuahTime, Event, Announcement, RamadanProgram, EidInfo, ScheduledTimeChange } from '../App';
 import { PrayerTimePicker } from './PrayerTimePicker';
 import { parseLocalDate } from '../utils/dateUtils';
-import { formatNthDay } from '../utils/nthDayUtils';
 import { sortEventsByProximity } from '../utils/eventSorter';
+import { eventSchedule } from '../utils/recurrence';
 import { recordPrayerAdjustment, serializeIqamaConfig } from '../utils/adminSuggestions';
 import { calculatePrayerTimes, formatPrayerTime } from '../utils/prayerTimes';
 import { validateAllIqamaTimes } from '../utils/iqamaValidation';
@@ -192,11 +192,6 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
       console.error('Geocoding error:', error);
       return null;
     }
-  };
-
-  const getDayName = (day: number) => {
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    return days[day];
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -640,30 +635,7 @@ export function EditMosqueModal({ mosque, onClose, onEdit, onDeleteEvent, onEdit
                       <div className="flex-1 min-w-0">
                         <h4 className="font-medium text-gray-900 dark:text-white text-sm truncate">{event.title}</h4>
                         <div className="text-xs text-gray-600 dark:text-white/65 mt-1">
-                          {event.recurring?.enabled ? (
-                            <>
-                              {event.recurring.frequency === 'daily' && (
-                                <div>Every day at {event.time}</div>
-                              )}
-                              {event.recurring.frequency === 'weekly' && event.recurring.dayOfWeek !== undefined && (
-                                <div>Every {getDayName(event.recurring.dayOfWeek)} at {event.time}</div>
-                              )}
-                              {event.recurring.frequency === 'monthly' && event.recurring.dayOfMonth !== undefined && (
-                                <div>Every month on day {event.recurring.dayOfMonth} at {event.time}</div>
-                              )}
-                              {event.recurring.frequency === 'nth-day' && event.recurring.nthWeek && event.recurring.nthDayOfWeek !== undefined && (
-                                <div>Every {formatNthDay(event.recurring.nthDayOfWeek, event.recurring.nthWeek)} at {event.time}</div>
-                              )}
-                            </>
-                          ) : (
-                            <div>
-                              {parseLocalDate(event.date).toLocaleDateString('en-US', {
-                                month: 'short',
-                                day: 'numeric',
-                                year: 'numeric'
-                              })} at {event.time}
-                            </div>
-                          )}
+                          {eventSchedule(event, { month: 'short', day: 'numeric', year: 'numeric' })}
                         </div>
                       </div>
                       {onDeleteEvent && (

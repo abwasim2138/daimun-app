@@ -1,6 +1,7 @@
 import { Event } from '../App';
 import { getNthWeekdayOfMonth } from './nthDayUtils';
 import { parseLocalDate } from './dateUtils';
+import { weeklyDays } from './recurrence';
 
 /**
  * Get the next occurrence date for an event
@@ -16,12 +17,13 @@ export function getNextOccurrence(event: Event, today: Date = new Date()): Date 
   
   // For recurring events
   if (event.recurring?.enabled) {
-    const { frequency, dayOfWeek, dayOfMonth, nthWeek, nthDayOfWeek } = event.recurring;
+    const { frequency, dayOfMonth, nthWeek, nthDayOfWeek } = event.recurring;
     
     // Weekly events
-    if (frequency === 'weekly' && dayOfWeek !== undefined) {
+    const days = frequency === 'weekly' ? weeklyDays(event.recurring) : [];
+    if (days.length) {
       const currentDay = todayDateOnly.getDay();
-      let daysUntilEvent = (dayOfWeek - currentDay + 7) % 7;
+      const daysUntilEvent = Math.min(...days.map((d) => (d - currentDay + 7) % 7));
       
       // If it's 0, the event is today
       if (daysUntilEvent === 0) {

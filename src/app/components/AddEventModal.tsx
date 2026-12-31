@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Event } from '../App';
+import { WeekdayPicker } from './WeekdayPicker';
+import { weeklyFields } from '../utils/recurrence';
 
 interface AddEventModalProps {
   mosqueId: string;
@@ -21,7 +23,7 @@ export function AddEventModal({ mosqueId, mosqueName, onClose, onAdd }: AddEvent
     description: '',
     isRecurring: false,
     recurringFrequency: 'weekly' as 'daily' | 'weekly' | 'monthly' | 'nth-day',
-    dayOfWeek: '5', // Friday by default
+    daysOfWeek: [5], // Friday by default
     dayOfMonth: '1',
     nthWeek: 'last' as 'first' | 'second' | 'third' | 'fourth' | 'last',
     nthDayOfWeek: '0' // Sunday by default
@@ -42,7 +44,7 @@ export function AddEventModal({ mosqueId, mosqueName, onClose, onAdd }: AddEvent
       recurring: formData.isRecurring ? {
         enabled: true,
         frequency: formData.recurringFrequency,
-        dayOfWeek: formData.recurringFrequency === 'weekly' ? parseInt(formData.dayOfWeek) : undefined,
+        ...(formData.recurringFrequency === 'weekly' ? weeklyFields(formData.daysOfWeek) : {}),
         dayOfMonth: formData.recurringFrequency === 'monthly' ? parseInt(formData.dayOfMonth) : undefined,
         nthWeek: formData.recurringFrequency === 'nth-day' ? formData.nthWeek : undefined,
         nthDayOfWeek: formData.recurringFrequency === 'nth-day' ? parseInt(formData.nthDayOfWeek) : undefined
@@ -127,18 +129,10 @@ export function AddEventModal({ mosqueId, mosqueName, onClose, onAdd }: AddEvent
                   This event will show every day.
                 </div>
               ) : formData.recurringFrequency === 'weekly' ? (
-                <div>
-                  <label className="block text-sm text-gray-700 dark:text-white/70 mb-1">Day of Week *</label>
-                  <select
-                    value={formData.dayOfWeek}
-                    onChange={(e) => handleChange('dayOfWeek', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-white/[0.15] bg-white dark:bg-white/[0.03] text-gray-900 dark:text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-white/30"
-                  >
-                    {[0, 1, 2, 3, 4, 5, 6].map(day => (
-                      <option key={day} value={day}>{getDayName(day)}</option>
-                    ))}
-                  </select>
-                </div>
+                <WeekdayPicker
+                  days={formData.daysOfWeek}
+                  onChange={(daysOfWeek) => setFormData(prev => ({ ...prev, daysOfWeek }))}
+                />
               ) : formData.recurringFrequency === 'monthly' ? (
                 <div>
                   <label className="block text-sm text-gray-700 dark:text-white/70 mb-1">Day of Month *</label>

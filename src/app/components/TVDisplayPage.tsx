@@ -6,6 +6,7 @@ import { parseLocalDate } from '../utils/dateUtils';
 import { isNthDayToday, formatNthDay } from '../utils/nthDayUtils';
 import { navigate } from '../utils/router';
 import { sortEventsByProximity } from '../utils/eventSorter';
+import { weeklyDays } from '../utils/recurrence';
 import { projectId, publicAnonKey } from '../utils/supabase/info';
 import { API_URL, SITE_URL } from '../utils/api';
 import { toHijri, toGregorian } from 'hijri-converter';
@@ -396,7 +397,7 @@ export function TVDisplayPage({ mosqueId }: TVDisplayPageProps) {
       if (event.recurring.frequency === 'daily') {
         return true;
       }
-      if (event.recurring.frequency === 'weekly' && event.recurring.dayOfWeek === dayOfWeek) {
+      if (event.recurring.frequency === 'weekly' && weeklyDays(event.recurring).includes(dayOfWeek)) {
         return true;
       }
       if (event.recurring.frequency === 'monthly' && event.recurring.dayOfMonth === today.getDate()) {

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { X, Calendar } from 'lucide-react';
 import { Event } from '../App';
+import { WeekdayPicker } from './WeekdayPicker';
+import { weeklyDays, weeklyFields } from '../utils/recurrence';
 import { formatDateForInput } from '../utils/dateUtils';
 
 interface EditEventModalProps {
@@ -10,6 +12,12 @@ interface EditEventModalProps {
   onClose: () => void;
   onUpdate: (mosqueId: string, eventId: string, event: Omit<Event, 'id'>) => void;
 }
+
+/** The event's weekdays, or Friday when it has none yet */
+const savedDays = (event: Event): number[] => {
+  const days = event.recurring ? weeklyDays(event.recurring) : [];
+  return days.length ? days : [5];
+};
 
 export function EditEventModal({ mosqueId, mosqueName, event, onClose, onUpdate }: EditEventModalProps) {
   // Parse the existing event data
@@ -33,7 +41,7 @@ export function EditEventModal({ mosqueId, mosqueName, event, onClose, onUpdate 
     description: event.description || '',
     isRecurring: event.recurring?.enabled || false,
     recurringFrequency: (event.recurring?.frequency || 'weekly') as 'daily' | 'weekly' | 'monthly' | 'nth-day',
-    dayOfWeek: event.recurring?.dayOfWeek?.toString() || '5',
+    daysOfWeek: savedDays(event),
     dayOfMonth: event.recurring?.dayOfMonth?.toString() || '1',
     nthWeek: (event.recurring?.nthWeek || 'last') as 'first' | 'second' | 'third' | 'fourth' | 'last',
     nthDayOfWeek: event.recurring?.nthDayOfWeek?.toString() || '0'
@@ -61,7 +69,7 @@ export function EditEventModal({ mosqueId, mosqueName, event, onClose, onUpdate 
       description: event.description || '',
       isRecurring: event.recurring?.enabled || false,
       recurringFrequency: (event.recurring?.frequency || 'weekly') as 'daily' | 'weekly' | 'monthly' | 'nth-day',
-      dayOfWeek: event.recurring?.dayOfWeek?.toString() || '5',
+      daysOfWeek: savedDays(event),
       dayOfMonth: event.recurring?.dayOfMonth?.toString() || '1',
       nthWeek: (event.recurring?.nthWeek || 'last') as 'first' | 'second' | 'third' | 'fourth' | 'last',
       nthDayOfWeek: event.recurring?.nthDayOfWeek?.toString() || '0'
@@ -83,7 +91,7 @@ export function EditEventModal({ mosqueId, mosqueName, event, onClose, onUpdate 
       recurring: formData.isRecurring ? {
         enabled: true,
         frequency: formData.recurringFrequency,
-        dayOfWeek: formData.recurringFrequency === 'weekly' ? parseInt(formData.dayOfWeek) : undefined,
+        ...(formData.recurringFrequency === 'weekly' ? weeklyFields(formData.daysOfWeek) : {}),
         dayOfMonth: formData.recurringFrequency === 'monthly' ? parseInt(formData.dayOfMonth) : undefined,
         nthWeek: formData.recurringFrequency === 'nth-day' ? formData.nthWeek : undefined,
         nthDayOfWeek: formData.recurringFrequency === 'nth-day' ? parseInt(formData.nthDayOfWeek) : undefined
@@ -169,18 +177,10 @@ export function EditEventModal({ mosqueId, mosqueName, event, onClose, onUpdate 
               )}
 
               {formData.recurringFrequency === 'weekly' && (
-                <div>
-                  <label className="block text-sm text-gray-700 dark:text-white/70 mb-1">Day of Week *</label>
-                  <select
-                    value={formData.dayOfWeek}
-                    onChange={(e) => handleChange('dayOfWeek', e.target.value)}
-                    className="w-full px-3 py-2 bg-gray-50 dark:bg-white/[0.05] border border-gray-200 dark:border-white/[0.1] rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white"
-                  >
-                    {[0, 1, 2, 3, 4, 5, 6].map(day => (
-                      <option key={day} value={day}>{getDayName(day)}</option>
-                    ))}
-                  </select>
-                </div>
+                <WeekdayPicker
+                  days={formData.daysOfWeek}
+                  onChange={(daysOfWeek) => setFormData(prev => ({ ...prev, daysOfWeek }))}
+                />
               )}
 
               {formData.recurringFrequency === 'monthly' && (
