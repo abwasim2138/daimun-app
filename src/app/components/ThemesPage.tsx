@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, Check, MapPin, Moon, Share2, Sun, Sunrise, Sunset } from 'lucide-react';
 import { SITE_URL } from '../utils/api';
 import { AppStoreBadge } from './AppStoreBadge';
@@ -212,6 +212,18 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
 
   useEffect(() => { document.title = 'Themes, widgets and app icons | Daimun'; window.scrollTo(0, 0); }, []);
 
+  // Keep the chosen theme in the middle of the picker when it scrolls sideways
+  const picker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = picker.current;
+    const on = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!row || !on) return;
+    const a = row.getBoundingClientRect();
+    const b = on.getBoundingClientRect();
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row.scrollBy({ left: b.left + b.width / 2 - (a.left + a.width / 2), behavior: calm ? 'auto' : 'smooth' });
+  }, [id]);
+
   const pick = useCallback((next: ThemeId) => {
     setId(next);
     // Keep the address shareable without adding a history entry per tap
@@ -247,22 +259,26 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
         <section className="pt-10 sm:pt-14 text-center">
           <h1 className="text-[34px] sm:text-[52px] leading-[1.05] font-bold tracking-tight text-balance">Adhan times, customized your way</h1>
           <p className="mt-4 text-[17px] leading-relaxed max-w-xl mx-auto text-pretty" style={{ color: look.fg2 }}>
-            Eleven themes for the Daimūn iPhone app. Each one changes the prayer screen, the Home Screen widgets and the app icon. Tap one to try it on this page.
+            Themes for the Daimūn iPhone app, with more on the way. Each one changes the prayer screen, the Home Screen widgets and the app icon. Tap one to try it on this page.
           </p>
         </section>
 
         {/* Picker: the real icons */}
-        <div className="mt-8 -mx-5 px-5 overflow-x-auto [scrollbar-width:none]">
+        <div ref={picker} className="mt-6 -mx-5 px-5 overflow-x-auto [scrollbar-width:none]">
           <div className="flex items-start gap-3 w-max mx-auto py-2" role="group" aria-label="Choose a theme">
             {THEMES.map((t) => {
               const on = t.id === id;
               return (
-                <button key={t.id} onClick={() => pick(t.id)} aria-pressed={on} className={`w-[66px] text-center rounded-xl ${focus}`}>
+                <button key={t.id} onClick={() => pick(t.id)} aria-pressed={on} className={`${on ? 'w-[96px]' : 'w-[62px]'} text-center rounded-xl transition-[width] duration-200 motion-reduce:transition-none ${focus}`}>
+                  {/* Fixed height, so names stay on one line as sizes change */}
+                  <span className="h-[92px] flex items-end justify-center pb-1.5">
                   <img
-                    src={icon(t.id)} alt="" width={56} height={56} className="w-14 h-14 mx-auto rounded-[23%]"
+                    src={icon(t.id)} alt="" width={on ? 80 : 50} height={on ? 80 : 50}
+                    className={`${on ? 'w-20 h-20' : 'w-[50px] h-[50px]'} rounded-[23%] transition-[width,height] duration-200 motion-reduce:transition-none`}
                     style={{ boxShadow: on ? `0 0 0 2px ${look.bg}, 0 0 0 4.5px ${look.accent}` : `0 0 0 1px ${look.border}` }}
                   />
-                  <span className="block mt-2 text-[11.5px] leading-tight" style={{ color: on ? look.fg : look.muted, fontWeight: on ? 600 : 400 }}>{t.name}</span>
+                  </span>
+                  <span className={`block mt-1.5 leading-tight ${on ? 'text-[14px]' : 'text-[11.5px]'}`} style={{ color: on ? look.fg : look.muted, fontWeight: on ? 700 : 400 }}>{t.name}</span>
                 </button>
               );
             })}
@@ -311,13 +327,21 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
         </section>
 
         <section className="mt-20">
-          <h2 className="text-[26px] font-bold tracking-tight">All eleven themes</h2>
+          <h2 className="text-[26px] font-bold tracking-tight">All the themes</h2>
           <div className="mt-6 grid items-start grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7">
             {THEMES.map((t) => {
               const w: SkyWindow = t.id === 'sky' ? sky : 'dhuhr';
+              const on = t.id === id;
               return (
-                <button key={t.id} onClick={() => { pick(t.id); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} className={`text-left rounded-xl ${focus}`} aria-label={`Try ${t.name}. ${t.blurb}`}>
-                  <Mini look={lookFor(t.id, dark, w)} window={w} />
+                <button key={t.id} onClick={() => { pick(t.id); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} aria-pressed={on} className={`text-left rounded-xl ${focus}`} aria-label={`Try ${t.name}. ${t.blurb}`}>
+                  <div className="relative rounded-xl" style={on ? { boxShadow: `0 0 0 3px ${look.bg}, 0 0 0 6px ${look.accent}` } : undefined}>
+                    <Mini look={lookFor(t.id, dark, w)} window={w} />
+                    {on && (
+                      <span className="absolute -top-3 -right-2 flex items-center gap-1 rounded-full pl-2 pr-2.5 py-1 text-[12px] font-semibold" style={{ background: look.accent, color: look.onAccent }}>
+                        <Check className="w-3.5 h-3.5" />Selected
+                      </span>
+                    )}
+                  </div>
                   <div className="mt-3 flex items-start gap-2.5">
                     <img src={icon(t.id)} alt="" width={34} height={34} loading="lazy" className="rounded-[23%] mt-0.5" style={{ boxShadow: `0 0 0 1px ${look.border}` }} />
                     <div>

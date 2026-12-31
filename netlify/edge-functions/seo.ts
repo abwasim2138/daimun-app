@@ -73,7 +73,7 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
   "/themes": {
     title: "Adhan App Themes, Widgets & Icons for iPhone | Daimun",
     description:
-      "Adhan times, customized your way. Eleven free themes for the Daimun iPhone app, each with matching Home Screen widgets and an app icon. Try them all here.",
+      "Adhan times, customized your way. Free themes for the Daimun iPhone app, each with matching Home Screen widgets and an app icon. Try them all here.",
   },
   "/mission": {
     title: "Our Mission — Daimun",
