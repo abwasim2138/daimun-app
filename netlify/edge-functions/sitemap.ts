@@ -20,6 +20,7 @@ const STATIC_PATHS: Array<{ path: string; priority: string; changefreq: string }
   { path: "/charity", priority: "0.5", changefreq: "monthly" },
   { path: "/request-access", priority: "0.6", changefreq: "monthly" },
   { path: "/mission", priority: "0.5", changefreq: "monthly" },
+  { path: "/themes", priority: "0.6", changefreq: "monthly" },
   { path: "/whats-new", priority: "0.4", changefreq: "weekly" },
   { path: "/blog", priority: "0.6", changefreq: "weekly" },
 ];

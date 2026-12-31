@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, startTransition, Suspense } from 'react';
-import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Rows3, Disc3 } from 'lucide-react';
+import { MapPin, MoreHorizontal, CalendarClock, Share2, Plus, BellOff, Globe, LogIn, LayoutDashboard, Compass, Locate, BookOpen, Heart, HandHeart, TriangleAlert, Mail, Newspaper, Sun, Moon, Monitor, PartyPopper, Rows3, Disc3, Palette } from 'lucide-react';
 import { projectId, publicAnonKey } from './utils/supabase/info';
 import { API_URL, SITE_URL } from './utils/api';
 import { navigate, parseRoute } from './utils/router';
@@ -63,6 +63,7 @@ const EidGuidePage = React.lazy(() => import('./components/EidGuidePage').then(m
 const AllTimesPage = React.lazy(() => import('./components/AllTimesPage').then(m => ({ default: m.AllTimesPage })));
 const BlogPage = React.lazy(() => import('./components/BlogPage').then(m => ({ default: m.BlogPage })));
 const EidTimesPage = React.lazy(() => import('./components/EidTimesPage').then(m => ({ default: m.EidTimesPage })));
+const ThemesPage = React.lazy(() => import('./components/ThemesPage').then(m => ({ default: m.ThemesPage })));
 const MissionPage = React.lazy(() => import('./components/MissionPage').then(m => ({ default: m.MissionPage })));
 const AndroidEarlyAccessPage = React.lazy(() => import('./components/AndroidEarlyAccessPage').then(m => ({ default: m.AndroidEarlyAccessPage })));
 const DesktopHero = React.lazy(() => import('./components/DesktopHero').then(m => ({ default: m.DesktopHero })));
@@ -403,6 +404,8 @@ export default function App() {
           <EidTimesPage onBack={() => navigate('/')} />
         ) : route.type === 'mission' ? (
           <MissionPage onBack={() => navigate('/')} />
+        ) : route.type === 'themes' ? (
+          <ThemesPage onBack={() => navigate('/')} />
         ) : route.type === 'android' ? (
           <AndroidEarlyAccessPage onBack={() => navigate('/')} iconSrc={appIcon} />
         ) : route.type === 'get-app' ? (
@@ -2611,6 +2614,7 @@ function AppContent({ deepLinkMosqueId, adminMode, timetableMosqueId }: { deepLi
                 ] },
                 { group: 'Daimun', links: [
                   { label: 'What\u2019s New', href: '/whats-new', icon: Newspaper },
+                  { label: 'iPhone themes', href: '/themes', icon: Palette },
                   { label: 'Our mission', href: '/mission', icon: Compass },
                   { label: 'Request a masjid', icon: Plus, onClick: () => setShowRequestMasjidModal(true) },
                   { label: 'Report a bug', icon: TriangleAlert, onClick: () => setShowBugReportModal(true) },
