@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowLeft, Check, MapPin, Moon, Share2, Sun, Sunrise, Sunset } from 'lucide-react';
 import { SITE_URL } from '../utils/api';
+import { searchCities, type City } from '../utils/citySearch';
+import { TAMPA, dayAt, liveDay, methodFor, type NextUp, type Place } from '../utils/liveDay';
+import { cachedLocation, locationAlreadyAllowed, requestLocation } from '../utils/userLocation';
 import { AppStoreBadge } from './AppStoreBadge';
 import {
   SKY_WINDOWS, THEMES, THEMES_RELEASED, lookFor, type AppTheme, type Look, type SkyWindow, type ThemeId,
@@ -9,16 +12,10 @@ import {
 const DOTO = "'Doto', 'Exo 2', sans-serif";
 const icon = (id: ThemeId, dark = false) => `/themes/icon-${id}${dark ? '-dark' : ''}.webp`;
 
-/** What the phones show in each window: the next prayer, then what follows. */
-const NEXT: Record<SkyWindow, { name: string; time: string; left: string; done: number; Icon: typeof Sun }> = {
-  fajr: { name: 'Sunrise', time: '7:20 AM', left: '41m', done: 0.41, Icon: Sunrise },
-  sunrise: { name: 'Dhuhr', time: '12:33 PM', left: '3h 5m', done: 0.4, Icon: Sun },
-  dhuhr: { name: 'Asr', time: '3:25 PM', left: '1h 12m', done: 0.58, Icon: Sun },
-  asr: { name: 'Maghrib', time: '5:44 PM', left: '52m', done: 0.62, Icon: Sunset },
-  maghrib: { name: 'Isha', time: '6:53 PM', left: '24m', done: 0.65, Icon: Moon },
-  isha: { name: 'Fajr', time: '6:11 AM', left: '7h 49m', done: 0.31, Icon: Moon },
-};
-const DAY = [['Fajr', '6:11 AM'], ['Dhuhr', '12:33 PM'], ['Asr', '3:25 PM'], ['Maghrib', '5:44 PM'], ['Isha', '6:53 PM']];
+const ICON: Record<string, typeof Sun> = { Fajr: Moon, Sunrise, Dhuhr: Sun, Asr: Sun, Maghrib: Sunset, Isha: Moon };
+
+/** Expected first day of the next Ramaḍān, as in the app. The card hides once it begins. */
+const RAMADAN = new Date(2027, 1, 8, 12);
 
 function pattern(look: Look): CSSProperties {
   if (look.pattern === 'grid') {
@@ -104,11 +101,11 @@ function Phone({ children, look, label }: { children: ReactNode; look: Look; lab
   );
 }
 
-function AppScreen({ look, window }: { look: Look; window: SkyWindow }) {
-  const n = NEXT[window];
+function AppScreen({ look, n, place, ramadanIn }: { look: Look; n: NextUp; place: string; ramadanIn: number }) {
   return (
     <div className="absolute inset-0 px-4 pt-[46px]" style={{ ...surface(look), color: look.fg }}>
       <Wordmark look={look} size={23} />
+      {ramadanIn > 0 && ramadanIn <= 60 && (
       <div
         className="mt-3 rounded-2xl px-3.5 py-3 flex items-center justify-between"
         style={{ background: `${look.card}${look.dark ? '1F' : '17'}`, border: `1px solid ${look.card}40` }}
@@ -118,8 +115,9 @@ function AppScreen({ look, window }: { look: Look; window: SkyWindow }) {
           <div className="text-[13px] font-semibold mt-1">Ramaḍān approaches</div>
           <div className="text-[10px] mt-1" style={{ color: look.muted }}>Expected Mon, Feb 8.</div>
         </div>
-        <Ring look={look} size={46} done={0.33} color={look.card}><span className="text-[14px] font-bold">40</span></Ring>
+        <Ring look={look} size={46} done={(60 - ramadanIn) / 60} color={look.card}><span className="text-[14px] font-bold">{ramadanIn}</span></Ring>
       </div>
+      )}
       <div className="mt-2.5 rounded-[22px] px-4 py-4" style={{ background: look.hero, border: `1px solid ${look.accent}40` }}>
         <div className="flex items-center justify-between gap-2">
           <div>
@@ -129,10 +127,10 @@ function AppScreen({ look, window }: { look: Look; window: SkyWindow }) {
           </div>
           <Ring look={look} size={62} done={n.done} color={look.accent}><span className="text-[10px] font-semibold">{n.left}</span></Ring>
         </div>
-        <div className="mt-3 pt-2.5 text-[11px]" style={{ borderTop: `1px solid ${look.border}`, color: look.fg2 }}>Your masjid</div>
+        <div className="mt-3 pt-2.5 text-[11px]" style={{ borderTop: `1px solid ${look.border}`, color: look.fg2 }}>Adhan · {place}</div>
       </div>
       <div className="mt-2.5 rounded-[20px] px-3.5 py-1" style={{ background: look.surface, border: `1px solid ${look.border}` }}>
-        {DAY.map(([name, time], i) => {
+        {n.day.map(([name, time], i) => {
           const on = name === n.name;
           return (
             <div key={name} className="flex justify-between py-[7px] text-[12px]" style={{ borderTop: i ? `1px solid ${look.border}` : undefined, color: on ? look.fg : look.fg2, fontWeight: on ? 600 : 400 }}>
@@ -146,10 +144,8 @@ function AppScreen({ look, window }: { look: Look; window: SkyWindow }) {
   );
 }
 
-function HomeScreen({ look, theme, window }: { look: Look; theme: AppTheme; window: SkyWindow }) {
-  const n = NEXT[window];
-  const at = DAY.findIndex(([name]) => name === n.name);
-  const after = [1, 2].map((k) => DAY[(at + k + DAY.length) % DAY.length]);
+function HomeScreen({ look, theme, n, place }: { look: Look; theme: AppTheme; n: NextUp; place: string }) {
+  const Icon = ICON[n.name];
   const card: CSSProperties = {
     ...surface(look), color: look.fg, boxShadow: `0 8px 20px -10px rgba(0,0,0,.5), inset 0 0 0 1px ${look.border}`,
   };
@@ -162,14 +158,14 @@ function HomeScreen({ look, theme, window }: { look: Look; theme: AppTheme; wind
       <div className="grid grid-cols-2 gap-3">
         <div className="aspect-square rounded-[20px] p-3 flex flex-col" style={card}>
           <div className="flex items-center gap-1 text-[8.5px] font-semibold" style={{ color: look.fg2 }}>
-            <MapPin className="w-2.5 h-2.5" style={{ color: look.accent }} />Tampa
+            <MapPin className="w-2.5 h-2.5" style={{ color: look.accent }} />{place}
           </div>
           <div className="flex items-center gap-1 mt-1.5 text-[12px] font-semibold">
-            <n.Icon className="w-3 h-3" style={{ color: look.accent }} />{n.name}
+            <Icon className="w-3 h-3" style={{ color: look.accent }} />{n.name}
           </div>
           <div className="text-[19px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={n.time} /></div>
           <div className="mt-auto space-y-1">
-            {after.map(([name, time]) => (
+            {n.after.map(([name, time]) => (
               <div key={name} className="flex justify-between text-[8.5px]" style={{ color: look.fg2 }}><span>{name}</span><span className="tabular-nums">{time}</span></div>
             ))}
           </div>
@@ -186,7 +182,7 @@ function HomeScreen({ look, theme, window }: { look: Look; theme: AppTheme; wind
         <div>
           <div className="text-[9px] font-semibold tracking-[.1em]" style={{ color: look.muted }}>{n.name.toUpperCase()}</div>
           <div className="text-[25px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={n.time} /></div>
-          <div className="text-[9.5px] mt-0.5" style={{ color: look.fg2 }}>Your masjid</div>
+          <div className="text-[9.5px] mt-0.5" style={{ color: look.fg2 }}>Adhan · {place}</div>
         </div>
         <Ring look={look} size={56} done={n.done} color={look.accent}><span className="text-[10px] font-semibold">{n.left}</span></Ring>
       </div>
@@ -198,8 +194,7 @@ function HomeScreen({ look, theme, window }: { look: Look; theme: AppTheme; wind
 }
 
 /** Small picture of the prayer card in a theme's own colours. */
-function Mini({ look, window }: { look: Look; window: SkyWindow }) {
-  const n = NEXT[window];
+function Mini({ look, n }: { look: Look; n: NextUp }) {
   return (
     <div className="rounded-xl p-3" style={{ ...surface(look), boxShadow: `inset 0 0 0 1px ${look.border}` }} aria-hidden="true">
       <Wordmark look={look} size={15} />
@@ -208,7 +203,7 @@ function Mini({ look, window }: { look: Look; window: SkyWindow }) {
           <div className="text-[10px] font-semibold" style={{ color: look.fg2 }}>{n.name}</div>
           <div className="text-[18px] leading-tight" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={n.time.split(' ')[0]} /></div>
         </div>
-        <Ring look={look} size={26} done={0.66} color={look.accent}>{null}</Ring>
+        <Ring look={look} size={26} done={n.done} color={look.accent}>{null}</Ring>
       </div>
     </div>
   );
@@ -219,30 +214,128 @@ function initialTheme(): ThemeId {
   return THEMES.find((t) => t.id === q)?.id ?? 'sky';
 }
 
+type Locating = 'idle' | 'busy' | 'denied' | 'failed';
+
+/** The visitor's place if they've already shared it, else Tampa; and the minute.
+ *  Only `locate`, from a tap, can show the browser's location prompt. */
+function usePlaceAndTime(): { place: Place; now: number; locating: Locating; locate: () => void; choose: (place: Place) => void; clearLocating: () => void } {
+  const [locating, setLocating] = useState<Locating>('idle');
+  const [place, setPlace] = useState<Place>(() => {
+    const at = cachedLocation();
+    return at ? { ...at, label: 'Near you' } : TAMPA;
+  });
+  const [now, setNow] = useState(() => Date.now());
+
+  const locate = useCallback(async () => {
+    setLocating('busy');
+    const found = await requestLocation();
+    if (found.ok) setPlace({ ...found.at, label: 'Near you' });
+    setLocating(found.ok ? 'idle' : found.denied ? 'denied' : 'failed');
+  }, []);
+
+  useEffect(() => {
+    if (cachedLocation()) return;
+    let gone = false;
+    void (async () => {
+      if (!(await locationAlreadyAllowed()) || gone) return;
+      const found = await requestLocation();
+      if (!gone && found.ok) setPlace({ ...found.at, label: 'Near you' });
+    })();
+    return () => { gone = true; };
+  }, []);
+
+  useEffect(() => {
+    let timer: number;
+    const tick = () => {
+      window.clearTimeout(timer);
+      setNow(Date.now());
+      timer = window.setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    };
+    const wake = () => { if (!document.hidden) tick(); };
+    tick();
+    document.addEventListener('visibilitychange', wake);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', wake); };
+  }, []);
+
+  return { place, now, locating, locate, choose: setPlace, clearLocating: () => setLocating('idle') };
+}
+
+/** Suggests cities while typing. Return takes the first one. */
+function CityForm({ look, note, onChoose }: { look: Look; note?: string; onChoose: (city: City) => void }) {
+  const [text, setText] = useState('');
+  const [state, setState] = useState<'idle' | 'busy' | 'none' | 'error'>('idle');
+  const [cities, setCities] = useState<City[]>([]);
+  const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
+
+  // Wait for a pause in typing, and drop answers to text that has since changed
+  useEffect(() => {
+    if (text.trim().length < 3) { setCities([]); setState('idle'); return; }
+    const stop = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setState('busy');
+      try {
+        const found = await searchCities(text, stop.signal);
+        if (stop.signal.aborted) return;
+        setCities(found);
+        setState(found.length ? 'idle' : 'none');
+      } catch {
+        if (!stop.signal.aborted) { setCities([]); setState('error'); }
+      }
+    }, 250);
+    return () => { window.clearTimeout(timer); stop.abort(); };
+  }, [text]);
+
+  return (
+    <div className="w-full max-w-sm flex flex-col gap-2.5">
+      {note && <p>{note}</p>}
+      <form onSubmit={(e) => { e.preventDefault(); if (state === 'idle' && cities[0]) onChoose(cities[0]); }}>
+        <input
+          value={text} onChange={(e) => setText(e.target.value)}
+          autoFocus aria-label="City" placeholder="Start typing your city" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+          className={`w-full rounded-full px-5 py-2.5 text-[16px] ${focus}`}
+          style={{ background: look.surface, border: `1px solid ${look.muted}`, color: look.fg }}
+        />
+      </form>
+      {state === 'none' && <p>No city by that name. Check the spelling, or try a bigger city nearby.</p>}
+      {state === 'error' && <p>City search isn’t working right now. Please try again.</p>}
+      {cities.length > 0 && (
+        <ul className="rounded-2xl overflow-hidden text-left" style={{ background: look.surface, border: `1px solid ${look.border}` }}>
+          {cities.map((c, i) => (
+            <li key={c.id} style={{ borderTop: i ? `1px solid ${look.border}` : undefined }}>
+              <button onClick={() => onChoose(c)} className={`w-full text-left px-4 py-2.5 text-[15px] ${focus}`} style={{ color: look.fg }}>
+                {c.label} <span style={{ color: look.muted }}>{c.detail}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function ThemesPage({ onBack }: { onBack: () => void }) {
   const [id, setId] = useState<ThemeId>(initialTheme);
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
-  const [sky, setSky] = useState<SkyWindow>('maghrib');
+  // Null follows the current prayer; tapping another in the Sky theme previews it
+  const [preview, setPreview] = useState<SkyWindow | null>(null);
+  const { place, now, locating, locate, choose, clearLocating } = usePlaceAndTime();
+  const today = useMemo(() => {
+    const here = liveDay(now, place);
+    return here ? { ...here, place } : { ...liveDay(now, TAMPA)!, place: TAMPA };
+  }, [now, place]);
+  const [typing, setTyping] = useState(false);
+  const sky = preview ?? today.live;
+  const n = today.windows[sky];
+  const ramadanIn = Math.round((RAMADAN.getTime() - dayAt(now, today.place.timeZone).getTime()) / 86_400_000);
   const [copied, setCopied] = useState(false);
   const theme = THEMES.find((t) => t.id === id)!;
   const look = useMemo(() => lookFor(id, dark, sky), [id, dark, sky]);
 
   useEffect(() => { document.title = 'Themes, widgets and app icons | Daimun'; window.scrollTo(0, 0); }, []);
 
-  // Keep the chosen theme in the middle of the picker when it scrolls sideways
-  const picker = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const row = picker.current;
-    const on = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!row || !on) return;
-    const a = row.getBoundingClientRect();
-    const b = on.getBoundingClientRect();
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    row.scrollBy({ left: b.left + b.width / 2 - (a.left + a.width / 2), behavior: calm ? 'auto' : 'smooth' });
-  }, [id]);
-
   const pick = useCallback((next: ThemeId) => {
     setId(next);
+    setPreview(null);
     // Keep the address shareable without adding a history entry per tap
     window.history.replaceState({}, '', `/themes?theme=${next}`);
   }, []);
@@ -281,21 +374,22 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
         </section>
 
         {/* Picker: the real icons */}
-        <div ref={picker} className="mt-6 -mx-5 px-5 overflow-x-auto [scrollbar-width:none]">
-          <div className="flex items-start gap-3 w-max mx-auto py-2" role="group" aria-label="Choose a theme">
+        <div className="mt-6">
+          {/* Phones: rows of four, in fixed cells so nothing moves when one grows. Wider: one line, wrapping when full */}
+          <div className="grid grid-cols-4 gap-y-3 sm:flex sm:flex-wrap sm:justify-center sm:gap-x-3 items-start py-2" role="group" aria-label="Choose a theme">
             {THEMES.map((t) => {
               const on = t.id === id;
               return (
-                <button key={t.id} onClick={() => pick(t.id)} aria-pressed={on} className={`${on ? 'w-[96px]' : 'w-[62px]'} text-center rounded-xl transition-[width] duration-200 motion-reduce:transition-none ${focus}`}>
+                <button key={t.id} onClick={() => pick(t.id)} aria-pressed={on} className={`w-full ${on ? 'sm:w-[96px]' : 'sm:w-[62px]'} text-center rounded-xl transition-[width] duration-200 motion-reduce:transition-none ${focus}`}>
                   {/* Fixed height, so names stay on one line as sizes change */}
-                  <span className="h-[92px] flex items-end justify-center pb-1.5">
+                  <span className="h-[80px] sm:h-[92px] flex items-end justify-center pb-1.5">
                   <img
                     src={icon(t.id)} alt="" width={on ? 80 : 50} height={on ? 80 : 50}
-                    className={`${on ? 'w-20 h-20' : 'w-[50px] h-[50px]'} rounded-[23%] transition-[width,height] duration-200 motion-reduce:transition-none`}
+                    className={`${on ? 'w-[68px] h-[68px] sm:w-20 sm:h-20' : 'w-[50px] h-[50px]'} rounded-[23%] transition-[width,height] duration-200 motion-reduce:transition-none`}
                     style={{ boxShadow: on ? `0 0 0 2px ${look.bg}, 0 0 0 4.5px ${look.accent}` : `0 0 0 1px ${look.border}` }}
                   />
                   </span>
-                  <span className={`block mt-1.5 leading-tight ${on ? 'text-[14px]' : 'text-[11.5px]'}`} style={{ color: on ? look.fg : look.muted, fontWeight: on ? 700 : 400 }}>{t.name}</span>
+                  <span className={`block mt-1.5 leading-tight ${on ? 'text-[13px] sm:text-[14px]' : 'text-[12px] sm:text-[11.5px]'}`} style={{ color: on ? look.fg : look.muted, fontWeight: on ? 700 : 400 }}>{t.name}</span>
                 </button>
               );
             })}
@@ -307,9 +401,9 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
           {theme.hasModes && (
             <div className="flex flex-wrap justify-center gap-2.5">
               {id === 'sky' && (
-                <div className="inline-flex rounded-full p-1" style={panel} role="group" aria-label="Time of day">
+                <div className="inline-flex flex-wrap justify-center rounded-[22px] p-1" style={panel} role="group" aria-label="Time of day">
                   {SKY_WINDOWS.map((w) => (
-                    <button key={w.id} onClick={() => setSky(w.id)} aria-pressed={sky === w.id} className={`px-2 sm:px-3 py-1.5 rounded-full text-[11.5px] sm:text-[13px] font-medium ${focus}`} style={segment(sky === w.id)}>{w.label}</button>
+                    <button key={w.id} onClick={() => setPreview(w.id === today.live ? null : w.id)} aria-pressed={sky === w.id} className={`px-2 sm:px-3 py-1.5 rounded-full text-[11.5px] sm:text-[13px] font-medium ${focus}`} style={segment(sky === w.id)}>{w.label}</button>
                   ))}
                 </div>
               )}
@@ -324,16 +418,39 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
 
         <section className="mt-8 flex flex-col md:flex-row items-center justify-center gap-10 md:gap-14" aria-label={`${theme.name} on iPhone`}>
           <figure className="flex flex-col items-center gap-4">
-            <Phone look={look} label={`The Daimūn app in the ${theme.name} theme`}><AppScreen look={look} window={sky} /></Phone>
+            <Phone look={look} label={`The Daimūn app in the ${theme.name} theme`}><AppScreen look={look} n={n} place={today.place.label} ramadanIn={ramadanIn} /></Phone>
             <figcaption className="text-[14px]" style={{ color: look.muted }}>The app</figcaption>
           </figure>
           <figure className="flex flex-col items-center gap-4">
-            <Phone look={look} label={`An iPhone Home Screen with Daimūn widgets and icon in the ${theme.name} theme`}><HomeScreen look={look} theme={theme} window={sky} /></Phone>
+            <Phone look={look} label={`An iPhone Home Screen with Daimūn widgets and icon in the ${theme.name} theme`}><HomeScreen look={look} theme={theme} n={n} place={today.place.label} /></Phone>
             <figcaption className="text-[14px]" style={{ color: look.muted }}>Widgets and icon</figcaption>
           </figure>
         </section>
 
-        <section className="mt-16 text-center flex flex-col items-center gap-4">
+        <div className="mt-8 flex flex-col items-center gap-2 text-center text-[14px]" style={{ color: look.muted }} aria-live="polite">
+          {typing || locating === 'denied' || locating === 'failed' ? (
+            <CityForm
+              look={look}
+              note={locating === 'denied' ? 'Location is off for this site, so type your city instead.' : locating === 'failed' ? 'We couldn’t find your location, so type your city instead.' : undefined}
+              onChoose={(city) => { choose(city); setTyping(false); clearLocating(); }}
+            />
+          ) : today.place === TAMPA ? (
+            <>
+              <button onClick={locate} disabled={locating === 'busy'} className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-[15px] font-semibold ${focus}`} style={{ ...panel, color: look.fg }}>
+                <MapPin className="w-4 h-4" style={{ color: look.accent }} />{locating === 'busy' ? 'Finding you…' : 'Show my adhan times'}
+              </button>
+              <p>
+                Showing Tampa now. <button onClick={() => setTyping(true)} className={`underline underline-offset-2 rounded ${focus}`} style={{ color: look.fg2 }}>Type a city</button>
+              </p>
+            </>
+          ) : (
+            <p>
+              Showing today’s adhan times {today.place.label === 'Near you' ? 'where you are' : `in ${today.place.label}`}. <button onClick={() => setTyping(true)} className={`underline underline-offset-2 rounded ${focus}`} style={{ color: look.fg2 }}>Change city</button>
+            </p>
+          )}
+        </div>
+
+        <section className="mt-14 text-center flex flex-col items-center gap-4">
           <h2 className="text-[24px] font-bold tracking-tight">{THEMES_RELEASED ? 'Get it on iPhone' : 'Coming to iPhone in the next update'}</h2>
           <p className="text-[16px] max-w-md text-pretty" style={{ color: look.fg2 }}>
             {THEMES_RELEASED
@@ -347,12 +464,11 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
           <h2 className="text-[26px] font-bold tracking-tight">All the themes</h2>
           <div className="mt-6 grid items-start grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7">
             {THEMES.map((t) => {
-              const w: SkyWindow = t.id === 'sky' ? sky : 'dhuhr';
               const on = t.id === id;
               return (
                 <button key={t.id} onClick={() => { pick(t.id); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }} aria-pressed={on} className={`text-left rounded-xl ${focus}`} aria-label={`Try ${t.name}. ${t.blurb}`}>
                   <div className="relative rounded-xl" style={on ? { boxShadow: `0 0 0 3px ${look.bg}, 0 0 0 6px ${look.accent}` } : undefined}>
-                    <Mini look={lookFor(t.id, dark, w)} window={w} />
+                    <Mini look={lookFor(t.id, dark, sky)} n={n} />
                     {on && (
                       <span className="absolute -top-3 -right-2 flex items-center gap-1 rounded-full pl-2 pr-2.5 py-1 text-[12px] font-semibold" style={{ background: look.accent, color: look.onAccent }}>
                         <Check className="w-3.5 h-3.5" />Selected
@@ -401,10 +517,10 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
               </p>
               <div className="w-[92px] h-[164px] flex-shrink-0 rounded-xl p-2.5 flex flex-col" style={{ ...surface(look), boxShadow: `inset 0 0 0 1px ${look.border}` }} aria-hidden="true">
                 <Wordmark look={look} size={10} />
-                <div className="mt-3 text-[8px] font-semibold">{NEXT[sky].name}</div>
-                <div className="text-[15px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={NEXT[sky].time} /></div>
+                <div className="mt-3 text-[8px] font-semibold">{n.name}</div>
+                <div className="text-[15px] leading-tight whitespace-nowrap" style={{ ...bigTime(look), color: look.accent }}><Time look={look} text={n.time} /></div>
                 <div className="mt-auto rounded-md px-1.5 py-1" style={{ background: look.surface, border: `1px solid ${look.border}` }}>
-                  {DAY.map(([name, time]) => (
+                  {n.day.map(([name, time]) => (
                     <div key={name} className="flex justify-between text-[5.5px] py-[2px]" style={{ color: look.fg2 }}><span>{name}</span><span>{time}</span></div>
                   ))}
                 </div>
@@ -413,8 +529,18 @@ export function ThemesPage({ onBack }: { onBack: () => void }) {
           </div>
         </section>
 
+        <section className="mt-20 rounded-3xl px-6 py-12 text-center flex flex-col items-center gap-4" style={{ background: look.hero, border: `1px solid ${look.accent}40` }}>
+          <img src={icon(id)} alt="" width={76} height={76} loading="lazy" className="rounded-[23%]" style={{ boxShadow: `0 0 0 1px ${look.border}` }} />
+          <h2 className="text-[28px] sm:text-[34px] leading-tight font-bold tracking-tight text-balance">Adhan times wherever you live</h2>
+          <p className="text-[16.5px] leading-relaxed max-w-lg text-pretty" style={{ color: look.fg2 }}>
+            You don’t need a masjid listed on Daimūn to use it. The app shows the day’s adhan times and a countdown for your location, with the calculation method you follow.
+          </p>
+          <AppStoreBadge />
+          <p className="text-[13.5px]" style={{ color: look.fg2 }}>{THEMES_RELEASED ? 'Free for iPhone.' : 'Free for iPhone. Themes arrive in the next update.'}</p>
+        </section>
+
         <p className="mt-10 text-[13px]" style={{ color: look.muted }}>
-          Pictures on this page are illustrations with sample times. Themes are for the iPhone app.
+          Pictures on this page are illustrations. They show today’s adhan times {today.place.label === 'Near you' ? 'near you' : `in ${today.place.label}`}, by the {methodFor(today.place.timeZone).name} method. You can choose another method in the app. Themes are for the iPhone app.
         </p>
       </main>
     </div>

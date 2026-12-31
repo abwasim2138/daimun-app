@@ -145,10 +145,13 @@ function wantsFullListAtStartup(): boolean {
 }
 
 const _startupCoords = wantsFullListAtStartup() ? null : startupCoords();
-const _mosquesPreflight = fetch(`${API_URL}/mosques${nearbyQuery(_startupCoords)}`, { headers: _preflightHeaders })
+// The themes page shows no masjids or janazas, so don't download them there. Leaving
+// it for the main page falls back to the normal fetches.
+const _skipPreflight = /^\/themes\/?$/.test(window.location.pathname);
+const _mosquesPreflight = _skipPreflight ? Promise.resolve(null) : fetch(`${API_URL}/mosques${nearbyQuery(_startupCoords)}`, { headers: _preflightHeaders })
   .then(r => r.ok ? r.json() : null)
   .catch(() => null);
-const _janazasPreflight = fetch(`${API_URL}/janazas`, { headers: _preflightHeaders })
+const _janazasPreflight = _skipPreflight ? Promise.resolve(null) : fetch(`${API_URL}/janazas`, { headers: _preflightHeaders })
   .then(r => r.ok ? r.json() : null)
   .catch(() => null);
 let _preflightConsumed = false;
